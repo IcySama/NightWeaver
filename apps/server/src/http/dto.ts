@@ -9,6 +9,7 @@ export const toMessageDto = (m: Message): ChatMessageDto => ({
   reasoning: m.reasoning,
   status: m.status,
   error: m.error,
+  mood: m.mood ? { label: m.mood, emoji: m.moodEmoji } : null,
   createdAt: m.createdAt.toISOString(),
 });
 

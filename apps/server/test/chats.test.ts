@@ -110,7 +110,7 @@ describe('chatting', () => {
     expect(sent.json.reply.status).toBe('pending');
 
     const events = await readEvents(c, chatId);
-    const done = events.at(-1);
+    const done = events.find((e) => e.type === 'done');
     expect(done).toMatchObject({ type: 'done', message: { status: 'complete', content: 'Hello there, traveller.' } });
 
     const chat = (await c.get(`/chats/${chatId}`)).json;
@@ -126,6 +126,30 @@ describe('chatting', () => {
 
     const list = (await c.get('/chats')).json.chats;
     expect(list[0]).toMatchObject({ id: chatId, lastMessage: { role: 'assistant', content: 'Hello there, traveller.' } });
+  });
+
+  it("reads the character's mood after each reply, without touching the roleplay prompt", async () => {
+    const h = makeHarness();
+    const c = await setupAdmin(h);
+    const { chatId } = await startChat(c);
+    await c.post(`/chats/${chatId}/messages`, { content: 'Hi Seraphine!' });
+    // The reply is done (and the chat free) first; the mood follows on the same stream.
+    const events = await readEvents(c, chatId);
+    expect(events.at(-2)).toMatchObject({ type: 'done', moodPending: true, message: { status: 'complete', mood: null } });
+    expect(events.at(-1)).toMatchObject({ type: 'mood', mood: { label: 'flustered', emoji: '😳' } });
+    expect((await c.get(`/chats/${chatId}`)).json.messages[2].mood).toEqual({ label: 'flustered', emoji: '😳' });
+
+    // A separate small request that sees the reply; the roleplay call never mentions moods.
+    const moodCall = h.llm.moodCalls[0]!;
+    expect(moodCall.maxTokens).toBeLessThanOrEqual(16);
+    expect(moodCall.messages.at(-1)!.content).toContain('Seraphine: Hello there, traveller.');
+    expect(JSON.stringify(h.llm.calls[0]!.messages)).not.toMatch(/mood|emoji/i);
+
+    // A failed mood request still delivers the reply, just without a mood.
+    h.llm.mood = null;
+    await c.post(`/chats/${chatId}/messages`, { content: 'Again' });
+    expect((await readEvents(c, chatId)).at(-1)).toMatchObject({ type: 'mood', mood: null });
+    expect((await c.get(`/chats/${chatId}`)).json.messages.at(-1)).toMatchObject({ status: 'complete', mood: null });
   });
 
   it('lets a client reconnect mid-reply and catch up', async () => {
@@ -146,7 +170,7 @@ describe('chatting', () => {
     h.llm.release();
     const events = await eventsPromise;
     expect(events[0]).toMatchObject({ type: 'snapshot', content: 'Hello ', phase: 'streaming' });
-    expect(events.at(-1)).toMatchObject({ type: 'done', message: { content: 'Hello there, traveller.' } });
+    expect(events.find((e) => e.type === 'done')).toMatchObject({ message: { content: 'Hello there, traveller.' } });
   });
 
   it('can stop a reply, keeping what was written, and retry it', async () => {
@@ -167,7 +191,7 @@ describe('chatting', () => {
     h.llm.release();
     expect((await c.post(`/chats/${chatId}/retry`)).status).toBe(200);
     const events = await readEvents(c, chatId);
-    expect(events.at(-1)).toMatchObject({ type: 'done', message: { status: 'complete', content: 'Hello there, traveller.' } });
+    expect(events.find((e) => e.type === 'done')).toMatchObject({ message: { status: 'complete', content: 'Hello there, traveller.' } });
     expect((await c.get(`/chats/${chatId}`)).json.messages).toHaveLength(3);
   });
 

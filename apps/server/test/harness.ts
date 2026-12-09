@@ -6,6 +6,7 @@ import { AssetStore } from '../src/assets.ts';
 import { RateLimiter } from '../src/auth/rate-limit.ts';
 import { GenerationManager } from '../src/llm/generation.ts';
 import { LlmError, type LlmClient, type StreamEvent, type StreamParams } from '../src/llm/lmstudio.ts';
+import { MOOD_SYSTEM_PROMPT } from '../src/llm/mood.ts';
 import type { Config } from '../src/config.ts';
 import { openDb } from '../src/db/index.ts';
 import { createApp } from '../src/http/app.ts';
@@ -27,6 +28,9 @@ export class FakeLlm implements LlmClient {
   unreachable = false;
   failWith: LlmError | null = null;
   calls: StreamParams[] = [];
+  /** Answer to the small mood request that follows each reply; null makes it fail. */
+  mood: string | null = '😳 Flustered.';
+  moodCalls: StreamParams[] = [];
   private gate: Promise<void> | null = null;
   private open: (() => void) | null = null;
 
@@ -44,6 +48,12 @@ export class FakeLlm implements LlmClient {
   }
 
   async *streamChat(p: StreamParams): AsyncGenerator<StreamEvent> {
+    if (p.messages[0]?.content === MOOD_SYSTEM_PROMPT) {
+      this.moodCalls.push(p);
+      if (this.mood === null) throw new LlmError('UPSTREAM', 'mood failed');
+      yield { type: 'delta', content: this.mood, reasoning: '' };
+      return;
+    }
     this.calls.push(p);
     if (this.reasoning) yield { type: 'delta', content: '', reasoning: this.reasoning };
     const words = this.reply.split(/(?<= )/);
