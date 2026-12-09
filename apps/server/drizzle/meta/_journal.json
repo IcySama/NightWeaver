@@ -36,6 +36,13 @@
       "when": 1796836232189,
       "tag": "0004_character_reactions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796837779292,
+      "tag": "0005_chat_summaries",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import type { LlmModel } from '@nightweaver/shared';
 import { AssetStore } from '../src/assets.ts';
 import { RateLimiter } from '../src/auth/rate-limit.ts';
 import { GenerationManager } from '../src/llm/generation.ts';
+import { ChatMemory, SUMMARY_SYSTEM_PROMPT } from '../src/llm/memory.ts';
 import { LlmError, type LlmClient, type StreamEvent, type StreamParams } from '../src/llm/lmstudio.ts';
 import { MOOD_SYSTEM_PROMPT } from '../src/llm/mood.ts';
 import type { Config } from '../src/config.ts';
@@ -31,6 +32,9 @@ export class FakeLlm implements LlmClient {
   /** Answer to the small mood request that follows each reply; null makes it fail. */
   mood: string | null = '😳 Flustered.';
   moodCalls: StreamParams[] = [];
+  /** Answer to summary requests ("story so far"). */
+  summary = 'They met at the lighthouse and became friends.';
+  summaryCalls: StreamParams[] = [];
   private gate: Promise<void> | null = null;
   private open: (() => void) | null = null;
 
@@ -48,6 +52,11 @@ export class FakeLlm implements LlmClient {
   }
 
   async *streamChat(p: StreamParams): AsyncGenerator<StreamEvent> {
+    if (p.messages[0]?.content === SUMMARY_SYSTEM_PROMPT) {
+      this.summaryCalls.push(p);
+      yield { type: 'delta', content: this.summary, reasoning: '' };
+      return;
+    }
     if (p.messages[0]?.content === MOOD_SYSTEM_PROMPT) {
       this.moodCalls.push(p);
       if (this.mood === null) throw new LlmError('UPSTREAM', 'mood failed');
@@ -71,13 +80,15 @@ export class FakeLlm implements LlmClient {
 export function makeHarness() {
   const db = openDb(':memory:');
   const llm = new FakeLlm();
+  const memory = new ChatMemory({ db, llm });
   const deps: Deps = {
     db,
     config,
     setup: { token: SETUP_TOKEN },
     assets: new AssetStore(mkdtempSync(join(tmpdir(), 'nw-test-'))),
     llm,
-    generations: new GenerationManager({ db, llm, concurrency: 1, flushMs: 5 }),
+    memory,
+    generations: new GenerationManager({ db, llm, concurrency: 1, flushMs: 5, onComplete: (chatId) => void memory.maybeSummarize(chatId) }),
     limits: { ip: new RateLimiter(30, 60_000), username: new RateLimiter(5, 60_000) },
     clientIp: (c) => c.req.header('x-test-ip') ?? '10.0.0.1',
   };

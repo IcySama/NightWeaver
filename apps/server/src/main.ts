@@ -5,6 +5,7 @@ import { count } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { AssetStore } from './assets.ts';
 import { randomToken } from './auth/crypto.ts';
+import { ChatMemory } from './llm/memory.ts';
 import { GenerationManager } from './llm/generation.ts';
 import { LmStudioClient } from './llm/lmstudio.ts';
 import { RateLimiter } from './auth/rate-limit.ts';
@@ -36,7 +37,8 @@ function clientIp(c: Context): string {
 }
 
 const llm = new LmStudioClient(config.lmStudioUrl);
-const generations = new GenerationManager({ db, llm, concurrency: config.llmConcurrency });
+const memory = new ChatMemory({ db, llm });
+const generations = new GenerationManager({ db, llm, concurrency: config.llmConcurrency, onComplete: (chatId) => void memory.maybeSummarize(chatId) });
 
 const deps: Deps = {
   db,
@@ -45,6 +47,7 @@ const deps: Deps = {
   assets: new AssetStore(config.dataDir),
   llm,
   generations,
+  memory,
   limits: { ip: new RateLimiter(30, FIFTEEN_MIN), username: new RateLimiter(5, FIFTEEN_MIN) },
   clientIp,
 };

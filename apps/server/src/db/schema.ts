@@ -120,6 +120,24 @@ export const messages = sqliteTable(
 );
 
 /**
+ * Rolling memory: a summary of a chat's story up to and including `upToMessageId`. Because it is
+ * tied to a message, it only applies to branches that contain that message.
+ */
+export const chatSummaries = sqliteTable(
+  'chat_summaries',
+  {
+    id: id(),
+    chatId: text('chat_id').notNull().references(() => chats.id, { onDelete: 'cascade' }),
+    upToMessageId: text('up_to_message_id').notNull().references(() => messages.id, { onDelete: 'cascade' }),
+    content: text('content').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('chat_summaries_chat_idx').on(t.chatId)],
+);
+
+export type ChatSummaryRow = typeof chatSummaries.$inferSelect;
+
+/**
  * How a user reacted to a character in Discover: 'like' saves it (bookmarks), 'pass' hides it
  * from the deck until passes are reset. One reaction per user and character.
  */

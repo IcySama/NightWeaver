@@ -1,11 +1,12 @@
 import { assetUrl, type ChatDetail, type ChatMessageDto } from '@nightweaver/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { ArrowLeft, ArrowUp, RotateCcw, Square, Trash } from 'lucide-react';
+import { ArrowLeft, ArrowUp, Brain, RotateCcw, Square, Trash } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Avatar } from '../components/Avatar.tsx';
 import { ChatMessage, type MessageActions } from '../components/ChatMessage.tsx';
+import { MemorySheet } from '../components/MemorySheet.tsx';
 import { Alert, cx } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { chatQuery, chatsQuery, llmStatusQuery, useDeleteChat } from '../lib/queries.ts';
@@ -20,6 +21,7 @@ export function ChatPage() {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const del = useDeleteChat();
+  const [memoryOpen, setMemoryOpen] = useState(false);
 
   const updateChat = (fn: (c: ChatDetail) => ChatDetail) => qc.setQueryData<ChatDetail>(chatQuery(chatId).queryKey, (old) => (old ? fn(old) : old));
 
@@ -103,6 +105,14 @@ export function ChatPage() {
           </Link>
         )}
         <button
+          aria-label="Memory"
+          title="Memory"
+          onClick={() => setMemoryOpen(true)}
+          className="grid size-10 place-items-center rounded-full text-mist-400 hover:bg-ink-800 hover:text-moon"
+        >
+          <Brain className="size-[18px]" />
+        </button>
+        <button
           aria-label="Delete chat"
           className="grid size-10 place-items-center rounded-full text-mist-500 hover:bg-ink-800 hover:text-danger"
           onClick={() => {
@@ -146,6 +156,8 @@ export function ChatPage() {
           })()}
         </div>
       </div>
+
+      {chat && <MemorySheet chatId={chatId} characterName={chat.character.name} open={memoryOpen} onClose={() => setMemoryOpen(false)} />}
 
       <Composer
         generating={generating}

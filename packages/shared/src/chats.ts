@@ -70,3 +70,30 @@ export type GenerationEvent =
 
 /** queued: waiting for a free slot · waiting: sent, no tokens yet (model may be loading) · streaming: tokens arriving. */
 export type GenerationPhase = 'queued' | 'waiting' | 'streaming';
+
+/** What the chat remembers beyond the recent messages (GET /api/chats/:id/memory). */
+export interface ChatMemoryInfo {
+  /** The "story so far" summary used on the current branch. */
+  summary: { content: string; coveredMessages: number; createdAt: string } | null;
+  /** A summary is being written in the background right now. */
+  summarizing: boolean;
+  lore: {
+    /** Entries in the character's lorebook. */
+    entries: number;
+    /** Entries the next reply would include, and ones that matched but did not fit. */
+    used: string[];
+    skipped: string[];
+  };
+  context: {
+    /** The model's loaded context window. */
+    tokens: number;
+    /** Estimated size of the next prompt. */
+    promptTokens: number;
+    /** Older messages left out because they no longer fit (and are not summarised yet). */
+    droppedMessages: number;
+  };
+}
+
+export const editSummaryRequest = z.object({
+  content: z.string().trim().min(1, 'The summary cannot be empty.').max(8000, 'That summary is too long.'),
+});
