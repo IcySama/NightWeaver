@@ -102,6 +102,8 @@ export const messages = sqliteTable(
     id: id(),
     chatId: text('chat_id').notNull().references(() => chats.id, { onDelete: 'cascade' }),
     parentId: text('parent_id'),
+    /** The child on the path last shown, so returning to this branch restores what followed. */
+    activeChildId: text('active_child_id'),
     role: text('role', { enum: ['user', 'assistant'] }).notNull(),
     content: text('content').notNull().default(''),
     /** Model reasoning, kept apart from the visible reply. */

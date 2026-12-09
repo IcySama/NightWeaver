@@ -1,8 +1,9 @@
 import { buildPrompt, applyMacros } from '@nightweaver/prompt';
-import { createChatRequest, sendMessageRequest, type ChatDetail, type ChatSummary, type GenerationEvent } from '@nightweaver/shared';
+import { createChatRequest, editMessageRequest, selectMessageRequest, sendMessageRequest, type ChatDetail, type ChatSummary, type GenerationEvent } from '@nightweaver/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
+import { ChatTree, setHead } from '../chat-tree.ts';
 import { characters, chats, messages, type Character, type Chat, type Message } from '../db/schema.ts';
 import type { AppEnv } from '../http/context.ts';
 import { toMessageDto } from '../http/dto.ts';
@@ -28,16 +29,20 @@ function findOwnChat(c: Context<AppEnv>, id: string): { chat: Chat; character: C
   return row;
 }
 
-/** The active conversation: walk from the head message up to the root. */
+/** The conversation currently shown: from the root down to the chat's head. */
 function activePath(c: Context<AppEnv>, chat: Chat): Message[] {
-  const all = c.var.deps.db.select().from(messages).where(eq(messages.chatId, chat.id)).all();
-  const byId = new Map(all.map((m) => [m.id, m]));
-  const path: Message[] = [];
-  for (let m = chat.headMessageId ? byId.get(chat.headMessageId) : undefined; m; m = m.parentId ? byId.get(m.parentId) : undefined) {
-    path.push(m);
-    if (path.length > all.length) break; // corrupt data guard
-  }
-  return path.reverse();
+  return ChatTree.load(c.var.deps.db, chat.id).pathTo(chat.headMessageId);
+}
+
+function chatDetail(c: Context<AppEnv>, chatId: string): ChatDetail {
+  const { chat, character } = findOwnChat(c, chatId);
+  const tree = ChatTree.load(c.var.deps.db, chat.id);
+  return {
+    id: chat.id,
+    character: { id: character.id, name: character.name, avatar: character.avatarHash, creator: character.creator },
+    messages: tree.pathTo(chat.headMessageId).map((m) => ({ ...toMessageDto(m), siblingIds: tree.siblingIds(m) })),
+    generating: c.var.deps.generations.isBusy(chat.id),
+  };
 }
 
 /** Resolves the model and builds the request. Throws a 503 when LM Studio cannot take it. */
@@ -96,32 +101,30 @@ export const chatRoutes = new Hono<AppEnv>()
   .post('/', jsonBody(createChatRequest), (c) => {
     const { characterId, greetingIndex } = c.req.valid('json');
     const character = findOwnCharacter(c, characterId);
-    const greetings = [character.firstMessage, ...character.alternateGreetings];
-    const greeting = greetings[greetingIndex] ?? character.firstMessage;
     const user = currentUser(c);
+    // Every greeting becomes a first message; the others stay one swipe away.
+    const greetings = [character.firstMessage, ...character.alternateGreetings].map((g, i) => ({ i, text: g.trim() })).filter((g) => g.text);
+    const chosen = greetings.find((g) => g.i === greetingIndex) ?? greetings[0];
 
     const chat = c.var.deps.db.transaction((tx) => {
       const created = tx.insert(chats).values({ userId: user.id, characterId: character.id }).returning().get();
-      if (!greeting.trim()) return created;
-      const first = tx
-        .insert(messages)
-        .values({ chatId: created.id, role: 'assistant', content: applyMacros(greeting, character.name, user.displayName).trim() })
-        .returning()
-        .get();
-      return tx.update(chats).set({ headMessageId: first.id }).where(eq(chats.id, created.id)).returning().get();
+      let head: Message | undefined;
+      for (const g of greetings) {
+        const row = tx
+          .insert(messages)
+          .values({ chatId: created.id, role: 'assistant', content: applyMacros(g.text, character.name, user.displayName) })
+          .returning()
+          .get();
+        if (g === chosen) head = row;
+      }
+      if (head) setHead(tx, created.id, [head]);
+      return created;
     });
     return c.json({ id: chat.id }, 201);
   })
 
   .get('/:id', (c) => {
-    const { chat, character } = findOwnChat(c, c.req.param('id'));
-    const detail: ChatDetail = {
-      id: chat.id,
-      character: { id: character.id, name: character.name, avatar: character.avatarHash, creator: character.creator },
-      messages: activePath(c, chat).map(toMessageDto),
-      generating: c.var.deps.generations.isBusy(chat.id),
-    };
-    return c.json(detail);
+    return c.json(chatDetail(c, c.req.param('id')));
   })
 
   .delete('/:id', (c) => {
@@ -143,7 +146,7 @@ export const chatRoutes = new Hono<AppEnv>()
     const { userMessage, reply } = db.transaction((tx) => {
       const userMessage = tx.insert(messages).values({ chatId: chat.id, parentId: chat.headMessageId, role: 'user', content }).returning().get();
       const reply = tx.insert(messages).values({ chatId: chat.id, parentId: userMessage.id, role: 'assistant', status: 'pending' }).returning().get();
-      tx.update(chats).set({ headMessageId: reply.id, updatedAt: new Date() }).where(eq(chats.id, chat.id)).run();
+      setHead(tx, chat.id, [...history, userMessage, reply]);
       return { userMessage, reply };
     });
     generations.enqueue({ chatId: chat.id, messageId: reply.id, params, characterName: character.name });
@@ -163,6 +166,70 @@ export const chatRoutes = new Hono<AppEnv>()
     const reply = db.update(messages).set({ content: '', reasoning: '', status: 'pending', error: null, mood: null, moodEmoji: null }).where(eq(messages.id, last.id)).returning().get();
     generations.enqueue({ chatId: chat.id, messageId: last.id, params, characterName: character.name });
     return c.json({ reply: toMessageDto(reply!) });
+  })
+
+  /** A new alternative to the last reply. The earlier ones stay, one swipe away. */
+  .post('/:id/regenerate', async (c) => {
+    const { db, generations } = c.var.deps;
+    const { chat, character } = findOwnChat(c, c.req.param('id'));
+    if (generations.isBusy(chat.id)) throw busy();
+    const path = activePath(c, chat);
+    const last = path.at(-1);
+    if (!last || last.role !== 'assistant' || !last.parentId) throw new ApiError(409, 'CONFLICT', 'There is no reply to regenerate.');
+    const history = path.slice(0, -1);
+    const params = await prepareGeneration(c, character, history);
+    if (generations.isBusy(chat.id)) throw busy();
+    const reply = db.transaction((tx) => {
+      const reply = tx.insert(messages).values({ chatId: chat.id, parentId: last.parentId, role: 'assistant', status: 'pending' }).returning().get();
+      setHead(tx, chat.id, [...history, reply]);
+      return reply;
+    });
+    generations.enqueue({ chatId: chat.id, messageId: reply.id, params, characterName: character.name });
+    return c.json(chatDetail(c, chat.id));
+  })
+
+  /** Shows another alternative (or branch) and the conversation that followed it. */
+  .post('/:id/select', jsonBody(selectMessageRequest), (c) => {
+    const { db, generations } = c.var.deps;
+    const { chat } = findOwnChat(c, c.req.param('id'));
+    if (generations.isBusy(chat.id)) throw busy();
+    const tree = ChatTree.load(db, chat.id);
+    const target = tree.byId.get(c.req.valid('json').messageId);
+    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Message not found.');
+    db.transaction((tx) => setHead(tx, chat.id, tree.pathTo(tree.descend(target.id))));
+    return c.json(chatDetail(c, chat.id));
+  })
+
+  /**
+   * Editing the character's message fixes it in place. Editing your own message starts a new
+   * branch from that point, with a fresh reply; the original stays as an alternative.
+   */
+  .patch('/:id/messages/:messageId', jsonBody(editMessageRequest), async (c) => {
+    const { db, generations } = c.var.deps;
+    const { chat, character } = findOwnChat(c, c.req.param('id'));
+    if (generations.isBusy(chat.id)) throw busy();
+    const tree = ChatTree.load(db, chat.id);
+    const target = tree.byId.get(c.req.param('messageId'));
+    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Message not found.');
+    const { content } = c.req.valid('json');
+
+    if (target.role === 'assistant') {
+      if (['pending', 'streaming'].includes(target.status)) throw busy();
+      db.update(messages).set({ content, status: 'complete', error: null }).where(eq(messages.id, target.id)).run();
+      return c.json(chatDetail(c, chat.id));
+    }
+
+    const history = tree.pathTo(target.parentId);
+    const params = await prepareGeneration(c, character, [...history, { role: 'user', content, status: 'complete' } as Message]);
+    if (generations.isBusy(chat.id)) throw busy();
+    const reply = db.transaction((tx) => {
+      const edited = tx.insert(messages).values({ chatId: chat.id, parentId: target.parentId, role: 'user', content }).returning().get();
+      const reply = tx.insert(messages).values({ chatId: chat.id, parentId: edited.id, role: 'assistant', status: 'pending' }).returning().get();
+      setHead(tx, chat.id, [...history, edited, reply]);
+      return reply;
+    });
+    generations.enqueue({ chatId: chat.id, messageId: reply.id, params, characterName: character.name });
+    return c.json(chatDetail(c, chat.id));
   })
 
   .post('/:id/stop', (c) => {

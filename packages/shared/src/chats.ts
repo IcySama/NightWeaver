@@ -22,11 +22,16 @@ export interface ChatSummary {
   updatedAt: string;
 }
 
+/** A message on the shown path, with its alternatives (same parent, oldest first, itself included). */
+export interface ChatPathMessage extends ChatMessageDto {
+  siblingIds: string[];
+}
+
 export interface ChatDetail {
   id: string;
   character: { id: string; name: string; avatar: string | null; creator: string };
   /** The active conversation path, oldest first. */
-  messages: ChatMessageDto[];
+  messages: ChatPathMessage[];
   /** True while a reply is queued or streaming. */
   generating: boolean;
 }
@@ -41,6 +46,15 @@ export const sendMessageRequest = z.object({
   content: z.string().trim().min(1, 'Write something first.').max(20_000, 'That message is too long.'),
 });
 
+export const editMessageRequest = z.object({
+  content: z.string().trim().min(1, 'A message cannot be empty.').max(20_000, 'That message is too long.'),
+});
+
+export const selectMessageRequest = z.object({
+  messageId: z.string().min(1),
+});
+
+export type EditMessageRequest = z.input<typeof editMessageRequest>;
 export type CreateChatRequest = z.input<typeof createChatRequest>;
 export type SendMessageRequest = z.input<typeof sendMessageRequest>;
 
