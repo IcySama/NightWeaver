@@ -1,9 +1,14 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
-import { LibraryBig, MessageCircle, Sparkles, UserRound, type LucideIcon } from 'lucide-react';
+import { LibraryBig, MessageCircle, Shield, Sparkles, UserRound, type LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
+import { meQuery } from '../lib/auth.ts';
+import { AnnouncementBanner } from './AnnouncementBanner.tsx';
 import { cx, Logo } from './ui.tsx';
 
-const NAV: { to: '/' | '/chats' | '/library' | '/you'; label: string; icon: LucideIcon }[] = [
+type NavItem = { to: '/' | '/chats' | '/library' | '/you' | '/admin'; label: string; icon: LucideIcon };
+
+const BASE_NAV: NavItem[] = [
   { to: '/', label: 'Discover', icon: Sparkles },
   { to: '/chats', label: 'Chats', icon: MessageCircle },
   { to: '/library', label: 'Library', icon: LibraryBig },
@@ -15,8 +20,12 @@ function useActive() {
   return { path, isActive: (to: string) => (to === '/' ? path === '/' : path.startsWith(to) || (to === '/library' && path.startsWith('/characters'))) };
 }
 
+const ADMIN_NAV: NavItem = { to: '/admin', label: 'Admin', icon: Shield };
+
 export function AppShell() {
   const { path, isActive } = useActive();
+  const { data: me } = useQuery(meQuery);
+  const NAV = me?.role === 'admin' ? [...BASE_NAV, ADMIN_NAV] : BASE_NAV;
   // An open conversation takes the whole screen on phones.
   const immersive = /^\/chats\/[^/]+/.test(path);
   return (
@@ -58,6 +67,7 @@ export function AppShell() {
       </nav>
 
       <main className={immersive ? 'landscape-phone:px-[env(safe-area-inset-left)]' : 'pt-safe pb-[calc(76px+env(safe-area-inset-bottom))] lg:pb-0 landscape-phone:pb-safe landscape-phone:pr-[env(safe-area-inset-right)]'}>
+        {!immersive && <AnnouncementBanner />}
         <Outlet />
       </main>
 

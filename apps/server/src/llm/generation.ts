@@ -65,6 +65,11 @@ export class GenerationManager {
       .run();
   }
 
+  /** Replies being written now, waiting in line, and how many can run at once (for the admin overview). */
+  stats() {
+    return { running: this.running, waiting: this.queue.length, concurrency: this.concurrency };
+  }
+
   isBusy(chatId: string) {
     return this.jobs.has(chatId);
   }

@@ -142,13 +142,13 @@ export function CharacterPage() {
         {c.scenario && <Collapsible title="Scenario">{fill(c.scenario)}</Collapsible>}
         {c.creatorNotes && <Collapsible title="Creator's notes">{fill(c.creatorNotes)}</Collapsible>}
 
-        {c.mine && (me?.role === 'admin' || c.shared) && (
+        {c.mine && (me?.permissions.shareWithEveryone || c.shared) && (
           <Section title="Who can see this">
             <button
               type="button"
               role="switch"
               aria-checked={c.shared}
-              disabled={share.isPending || (!c.shared && me?.role !== 'admin')}
+              disabled={share.isPending || (!c.shared && !me?.permissions.shareWithEveryone)}
               onClick={() => share.mutate({ id: c.id, shared: !c.shared })}
               className="flex w-full items-center gap-3 rounded-2xl border border-ink-800 bg-ink-900/70 p-4 text-left transition hover:border-ink-600 disabled:opacity-60"
             >

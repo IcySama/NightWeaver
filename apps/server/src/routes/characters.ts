@@ -38,7 +38,8 @@ export function findOwnCharacter(c: Context<AppEnv>, id: string) {
   return row;
 }
 
-const shareNotAllowed = () => new ApiError(403, 'FORBIDDEN', 'Only the admin can share characters with everyone.');
+const shareNotAllowed = () => new ApiError(403, 'FORBIDDEN', "You don't have permission to share characters with everyone. Ask the admin.");
+const importNotAllowed = () => new ApiError(403, 'FORBIDDEN', "You don't have permission to import characters. Ask the admin.");
 
 /** Ids of the characters this user saved. */
 export function savedIds(db: Db, userId: string): Set<string> {
@@ -67,6 +68,7 @@ export const characterRoutes = new Hono<AppEnv>()
   })
 
   .post('/import', async (c) => {
+    if (!currentUser(c).permissions.importCharacters) throw importNotAllowed();
     const body = await c.req.parseBody().catch(() => {
       throw new ApiError(400, 'VALIDATION', 'Upload a character card file.');
     });
@@ -74,7 +76,7 @@ export const characterRoutes = new Hono<AppEnv>()
     if (!(file instanceof File)) throw new ApiError(400, 'VALIDATION', 'Upload a character card file.', { file: ['Choose a file.'] });
     if (file.size > MAX_CARD_FILE_BYTES) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Card files can be at most 20 MB.');
     const share = body.shareWithEveryone === 'true';
-    if (share && currentUser(c).role !== 'admin') throw shareNotAllowed();
+    if (share && !currentUser(c).permissions.shareWithEveryone) throw shareNotAllowed();
     const sourceUrl = sourceUrlSchema.safeParse(typeof body.sourceUrl === 'string' ? body.sourceUrl : '');
     if (!sourceUrl.success) throw new ApiError(400, 'VALIDATION', 'Check the source link.', { sourceUrl: [sourceUrl.error.issues[0]!.message] });
 
@@ -146,7 +148,7 @@ export const characterRoutes = new Hono<AppEnv>()
   .patch('/:id/visibility', jsonBody(visibilityRequest), (c) => {
     const row = findOwnCharacter(c, c.req.param('id'));
     const { visibility } = c.req.valid('json');
-    if (visibility === 'public' && currentUser(c).role !== 'admin') throw shareNotAllowed();
+    if (visibility === 'public' && !currentUser(c).permissions.shareWithEveryone) throw shareNotAllowed();
     const updated = c.var.deps.db.update(characters).set({ visibility }).where(eq(characters.id, row.id)).returning().get()!;
     return c.json({ character: toCharacterDetail(updated, currentUser(c), savedIds(c.var.deps.db, currentUser(c).id).has(row.id)) });
   })

@@ -12,6 +12,8 @@ const DiscoverPage = lazyRouteComponent(() => import('./pages/DiscoverPage.tsx')
 const JoinPage = lazyRouteComponent(() => import('./pages/JoinPage.tsx'), 'JoinPage');
 const LibraryPage = lazyRouteComponent(() => import('./pages/LibraryPage.tsx'), 'LibraryPage');
 const LoginPage = lazyRouteComponent(() => import('./pages/LoginPage.tsx'), 'LoginPage');
+const AdminPage = lazyRouteComponent(() => import('./pages/AdminPage.tsx'), 'AdminPage');
+const ResetPage = lazyRouteComponent(() => import('./pages/ResetPage.tsx'), 'ResetPage');
 const SetupPage = lazyRouteComponent(() => import('./pages/SetupPage.tsx'), 'SetupPage');
 const YouPage = lazyRouteComponent(() => import('./pages/YouPage.tsx'), 'YouPage');
 
@@ -56,6 +58,14 @@ const joinRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): { code?: string } => (typeof s.code === 'string' ? { code: s.code } : {}),
 });
 
+/** Works signed in or out: a reset link replaces whoever is signed in on this device. */
+const resetRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reset',
+  component: ResetPage,
+  validateSearch: (s: Record<string, unknown>): { token?: string } => (typeof s.token === 'string' ? { token: s.token } : {}),
+});
+
 /** Everything behind sign-in. */
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -69,11 +79,23 @@ const appRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   publicRoute.addChildren([setupRoute, loginRoute, joinRoute]),
+  resetRoute,
   appRoute.addChildren([
     createRoute({ getParentRoute: () => appRoute, path: '/', component: DiscoverPage }),
     createRoute({ getParentRoute: () => appRoute, path: '/chats', component: ChatsPage }),
     createRoute({ getParentRoute: () => appRoute, path: '/library', component: LibraryPage }),
     createRoute({ getParentRoute: () => appRoute, path: '/you', component: YouPage }),
+    createRoute({
+      getParentRoute: () => appRoute,
+      path: '/admin',
+      component: AdminPage,
+      validateSearch: (s: Record<string, unknown>): { tab?: 'overview' | 'users' | 'announcements' | 'log' } =>
+        s.tab === 'users' || s.tab === 'announcements' || s.tab === 'log' || s.tab === 'overview' ? { tab: s.tab } : {},
+      beforeLoad: async ({ context }) => {
+        const me = await context.queryClient.ensureQueryData(meQuery);
+        if (me?.role !== 'admin') throw redirect({ to: '/' });
+      },
+    }),
     createRoute({ getParentRoute: () => appRoute, path: '/characters/$characterId', component: CharacterPage }),
     createRoute({ getParentRoute: () => appRoute, path: '/chats/$chatId', component: ChatPage }),
   ]),

@@ -3,7 +3,8 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../http/context.ts';
 import { LlmError } from '../llm/lmstudio.ts';
 import { getLlmSettings, pickModel, saveLlmSettings } from '../llm/settings.ts';
-import { requireAdmin, requireUser } from '../http/session.ts';
+import { audit } from '../audit.ts';
+import { currentUser, requireAdmin, requireUser } from '../http/session.ts';
 import { jsonBody } from '../http/validate.ts';
 
 export const llmRoutes = new Hono<AppEnv>()
@@ -26,5 +27,6 @@ export const llmRoutes = new Hono<AppEnv>()
   .put('/settings', requireAdmin, jsonBody(llmSettingsSchema), (c) => {
     const settings = c.req.valid('json');
     saveLlmSettings(c.var.deps.db, settings);
+    audit(c.var.deps.db, currentUser(c), 'engine.settings', null, { ...settings });
     return c.json({ settings });
   });

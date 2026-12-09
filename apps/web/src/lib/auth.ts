@@ -1,4 +1,4 @@
-import type { LoginRequest, MeResponse, RegisterRequest, SetupRequest } from '@nightweaver/shared';
+import type { LoginRequest, MeResponse, RegisterRequest, ResetPasswordRequest, SetupRequest } from '@nightweaver/shared';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './api.ts';
 
@@ -44,6 +44,19 @@ export function useSetup() {
 export function useRegister() {
   const onSuccess = useSignedIn();
   return useMutation({ mutationFn: (body: RegisterRequest) => api<MeResponse>('/auth/register', { body }), onSuccess });
+}
+
+/** New password from an admin's reset link. Whoever was signed in on this device is replaced. */
+export function useResetPassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ResetPasswordRequest) => api<MeResponse>('/auth/reset', { body }),
+    onSuccess: (res) => {
+      qc.clear();
+      qc.setQueryData(meQuery.queryKey, res.user);
+      qc.setQueryData(setupStatusQuery.queryKey, { needsSetup: false });
+    },
+  });
 }
 
 export function useLogout() {

@@ -1,11 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
-import { loginRequest, registerRequest, setupRequest, type MeResponse } from '@nightweaver/shared';
+import { loginRequest, registerRequest, resetPasswordRequest, setupRequest, type MeResponse, type Permissions } from '@nightweaver/shared';
 import { and, count, eq, gt, isNull } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { getDummyHash, hashPassword, sha256, verifyPassword } from '../auth/crypto.ts';
 import { normalizeInviteCode } from '../auth/invite-code.ts';
-import { deleteSession } from '../auth/sessions.ts';
-import { invites, users } from '../db/schema.ts';
+import { deleteSession, deleteUserSessions, effectivePermissions } from '../auth/sessions.ts';
+import { invites, passwordResets, users } from '../db/schema.ts';
 import type { AppEnv } from '../http/context.ts';
 import { ApiError, rateLimited } from '../http/errors.ts';
 import { clearSessionCookie, currentUser, requireUser, startSession } from '../http/session.ts';
@@ -65,6 +65,8 @@ export const authRoutes = new Hono<AppEnv>()
       throw new ApiError(401, 'INVALID_CREDENTIALS', 'Wrong username or password.');
     }
     limits.username.reset(username);
+    // Only revealed after the right password, so it does not confirm which accounts exist.
+    if (user.disabledAt) throw new ApiError(403, 'ACCOUNT_DISABLED', 'This account has been disabled. Ask the admin of this NightWeaver.');
     startSession(c, user.id);
     return c.json(toMe(user));
   })
@@ -108,6 +110,31 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json({ valid: Boolean(invite) });
   })
 
+  /** Whether a password reset link is still usable, and for whom. */
+  .get('/auth/reset/:token', (c) => {
+    limitIp(c);
+    const row = findReset(c, c.req.param('token'));
+    return c.json(row ? { valid: true, username: row.username } : { valid: false, username: null });
+  })
+
+  /** Sets a new password from an admin-created reset link, ends all other sessions and signs in. */
+  .post('/auth/reset', jsonBody(resetPasswordRequest), async (c) => {
+    limitIp(c);
+    const { db } = c.var.deps;
+    const { token, password } = c.req.valid('json');
+    const passwordHash = await hashPassword(password);
+    const user = db.transaction((tx) => {
+      const row = findReset(c, token);
+      if (!row) throw new ApiError(400, 'INVALID_RESET', 'This reset link is not valid or has expired. Ask the admin for a new one.');
+      tx.update(passwordResets).set({ usedAt: new Date() }).where(eq(passwordResets.id, row.id)).run();
+      return tx.update(users).set({ passwordHash }).where(eq(users.id, row.userId)).returning().get()!;
+    });
+    deleteUserSessions(db, user.id);
+    c.var.deps.limits.username.reset(user.username);
+    startSession(c, user.id);
+    return c.json(toMe(user));
+  })
+
   .post('/auth/logout', (c) => {
     const token = c.var.sessionToken;
     if (token) deleteSession(c.var.deps.db, token);
@@ -117,6 +144,15 @@ export const authRoutes = new Hono<AppEnv>()
 
   .get('/auth/me', requireUser, (c) => c.json(toMe(currentUser(c))));
 
-function toMe(u: { id: string; username: string; displayName: string; role: 'admin' | 'member' }): MeResponse {
-  return { user: { id: u.id, username: u.username, displayName: u.displayName, role: u.role } };
+function findReset(c: Context<AppEnv>, token: string) {
+  return c.var.deps.db
+    .select({ id: passwordResets.id, userId: passwordResets.userId, username: users.username })
+    .from(passwordResets)
+    .innerJoin(users, eq(users.id, passwordResets.userId))
+    .where(and(eq(passwordResets.tokenHash, sha256(token.trim())), isNull(passwordResets.usedAt), gt(passwordResets.expiresAt, new Date()), isNull(users.disabledAt)))
+    .get();
+}
+
+function toMe(u: { id: string; username: string; displayName: string; role: 'admin' | 'member'; permissions: Permissions }): MeResponse {
+  return { user: { id: u.id, username: u.username, displayName: u.displayName, role: u.role, permissions: effectivePermissions(u) } };
 }

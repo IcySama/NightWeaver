@@ -2,6 +2,7 @@ import type { BackupStatus } from '@nightweaver/shared';
 import { Hono } from 'hono';
 import type { AppEnv } from '../http/context.ts';
 import { ApiError } from '../http/errors.ts';
+import { audit } from '../audit.ts';
 import { currentUser, requireAdmin, requireUser } from '../http/session.ts';
 import { download, userArchive } from '../export.ts';
 
@@ -31,7 +32,8 @@ export const backupRoutes = new Hono<AppEnv>()
   .get('/', async (c) => c.json(await status(c)))
   .post('/', async (c) => {
     try {
-      await c.var.deps.backups.run();
+      const b = await c.var.deps.backups.run();
+      audit(c.var.deps.db, currentUser(c), 'backup.created', null, { name: b.name });
     } catch (e) {
       console.error(e);
       throw new ApiError(500, 'INTERNAL', 'The backup failed. Check the server log and free disk space.');
