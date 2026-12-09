@@ -1,11 +1,12 @@
 import { assetUrl, type ChatDetail, type ChatMessageDto } from '@nightweaver/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { ArrowLeft, ArrowUp, Brain, RotateCcw, Square, Trash } from 'lucide-react';
+import { ArrowLeft, ArrowUp, Brain, Download, RotateCcw, Square, Trash } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Avatar } from '../components/Avatar.tsx';
 import { ChatMessage, type MessageActions } from '../components/ChatMessage.tsx';
+import { ExportChatSheet } from '../components/ExportChatSheet.tsx';
 import { MemorySheet } from '../components/MemorySheet.tsx';
 import { Alert, cx } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
@@ -22,6 +23,7 @@ export function ChatPage() {
   const stick = useRef(true);
   const del = useDeleteChat();
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const updateChat = (fn: (c: ChatDetail) => ChatDetail) => qc.setQueryData<ChatDetail>(chatQuery(chatId).queryKey, (old) => (old ? fn(old) : old));
 
@@ -113,6 +115,14 @@ export function ChatPage() {
           <Brain className="size-[18px]" />
         </button>
         <button
+          aria-label="Export chat"
+          title="Export chat"
+          onClick={() => setExportOpen(true)}
+          className="grid size-10 place-items-center rounded-full text-mist-400 hover:bg-ink-800 hover:text-moon"
+        >
+          <Download className="size-[18px]" />
+        </button>
+        <button
           aria-label="Delete chat"
           className="grid size-10 place-items-center rounded-full text-mist-500 hover:bg-ink-800 hover:text-danger"
           onClick={() => {
@@ -157,6 +167,7 @@ export function ChatPage() {
         </div>
       </div>
 
+      <ExportChatSheet chatId={chatId} open={exportOpen} onClose={() => setExportOpen(false)} />
       {chat && <MemorySheet chatId={chatId} characterName={chat.character.name} open={memoryOpen} onClose={() => setMemoryOpen(false)} />}
 
       <Composer

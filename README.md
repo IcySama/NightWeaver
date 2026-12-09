@@ -39,6 +39,7 @@ Set these as environment variables or in a `.env` file at the repo root (see `.e
 | `NW_LMSTUDIO_URL` | `http://127.0.0.1:1234` | LM Studio server. Keep it on localhost |
 | `NW_TRUST_PROXY` | `false` | Set to `true` only behind your own HTTPS proxy (e.g. Tailscale Serve). Forwarded headers are only believed from this machine |
 | `NW_PUBLIC_URL` | — | The HTTPS address of your proxy, e.g. `https://your-pc.your-tailnet.ts.net` |
+| `NW_BACKUP_KEEP` | `7` | Daily database backups to keep in `NW_DATA_DIR/backups`. `0` turns them off |
 
 ## Phone app and access away from home (HTTPS with Tailscale)
 
@@ -71,6 +72,20 @@ npm run typecheck
 ```
 
 Real third-party character cards for local testing go in `fixtures/private/`. That folder is gitignored and never committed.
+
+## Backups and export
+
+- **Automatic backups:** once a day the server saves a snapshot of the database to `NW_DATA_DIR/backups` and keeps the last 7. The admin can see them and start one under **You → Backups**. They can't be downloaded in the app because they contain everyone's chats.
+- **Your own data:** everyone can download a ZIP of their characters, chats and memories under **You → Your data**. Single chats export from the chat screen (Markdown or SillyTavern), and your own characters export as card files from their page.
+
+**Restoring a backup:**
+
+1. Stop NightWeaver.
+2. In `NW_DATA_DIR`, move `nightweaver.db`, `nightweaver.db-wal` and `nightweaver.db-shm` somewhere safe.
+3. Copy the backup you want to `NW_DATA_DIR/nightweaver.db`.
+4. Start NightWeaver.
+
+Portraits live in `NW_DATA_DIR/assets`, which is only ever added to, so any backup works with the current folder. For protection against a failed disk, include the whole `NW_DATA_DIR` in your computer's own backups (for example Time Machine).
 
 ## Privacy
 

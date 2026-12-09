@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LlmModel } from '@nightweaver/shared';
 import { AssetStore } from '../src/assets.ts';
+import { Backups } from '../src/backup.ts';
 import { RateLimiter } from '../src/auth/rate-limit.ts';
 import { GenerationManager } from '../src/llm/generation.ts';
 import { ChatMemory, SUMMARY_SYSTEM_PROMPT } from '../src/llm/memory.ts';
@@ -16,7 +17,7 @@ import type { Deps } from '../src/http/context.ts';
 export const SETUP_TOKEN = 'test-setup-token';
 export const ORIGIN = 'http://nightweaver.test';
 
-const config: Config = { host: '127.0.0.1', port: 0, dataDir: ':memory:', lmStudioUrl: 'http://127.0.0.1:1', trustProxy: false, publicUrl: null, llmConcurrency: 1 };
+const config: Config = { host: '127.0.0.1', port: 0, dataDir: ':memory:', lmStudioUrl: 'http://127.0.0.1:1', trustProxy: false, publicUrl: null, llmConcurrency: 1, backupKeep: 3 };
 
 /**
  * Scriptable stand-in for LM Studio. Each reply streams `reply` word by word;
@@ -88,6 +89,7 @@ export function makeHarness(opts: { config?: Partial<Config>; webDist?: string }
     assets: new AssetStore(mkdtempSync(join(tmpdir(), 'nw-test-'))),
     llm,
     memory,
+    backups: new Backups(db.$client, mkdtempSync(join(tmpdir(), 'nw-backup-')), 3),
     generations: new GenerationManager({ db, llm, concurrency: 1, flushMs: 5, onComplete: (chatId) => void memory.maybeSummarize(chatId) }),
     limits: { ip: new RateLimiter(30, 60_000), username: new RateLimiter(5, 60_000) },
     clientIp: (c) => c.req.header('x-test-ip') ?? '10.0.0.1',

@@ -7,6 +7,7 @@ import type { CharacterCard, ImportedCard } from './types.ts';
 export { CardImportError, type CardImportErrorCode } from './errors.ts';
 export { normalizeCard, parseCardDate } from './normalize.ts';
 export type * from './types.ts';
+export { listZip, readZipEntry, writeZip, type ZipFile } from './zip.ts';
 
 export const MAX_CARD_FILE_BYTES = 20 * 1024 * 1024;
 

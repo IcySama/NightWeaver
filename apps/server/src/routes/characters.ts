@@ -3,6 +3,7 @@ import { reactionRequest, sourceUrlSchema, visibilityRequest, type ImportResult 
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { Db } from '../db/index.ts';
+import { characterCardFile, download } from '../export.ts';
 import { characterReactions, characters, users } from '../db/schema.ts';
 import type { AppEnv } from '../http/context.ts';
 import { toCharacterDetail, toCharacterSummary } from '../http/dto.ts';
@@ -133,6 +134,12 @@ export const characterRoutes = new Hono<AppEnv>()
     const row = findVisibleCharacter(c, c.req.param('id'));
     const owner = c.var.deps.db.select({ name: users.displayName }).from(users).where(eq(users.id, row.ownerId)).get();
     return c.json({ character: toCharacterDetail(row, user, savedIds(c.var.deps.db, user.id).has(row.id), owner?.name ?? null) });
+  })
+
+  /** The character as a card file for other apps. Only the owner can export: cards belong to their creators. */
+  .get('/:id/card', async (c) => {
+    const row = findOwnCharacter(c, c.req.param('id'));
+    return download(await characterCardFile(c.var.deps.assets, row));
   })
 
   /** Share with everyone (admin only) or make private again. Existing chats keep working. */

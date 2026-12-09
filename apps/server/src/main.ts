@@ -4,6 +4,7 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { count } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { AssetStore } from './assets.ts';
+import { Backups } from './backup.ts';
 import { randomToken } from './auth/crypto.ts';
 import { ChatMemory } from './llm/memory.ts';
 import { GenerationManager } from './llm/generation.ts';
@@ -37,6 +38,9 @@ function clientIp(c: Context): string {
   return getConnInfo(c).remote.address ?? 'unknown';
 }
 
+const backups = new Backups(db.$client, config.dataDir, config.backupKeep);
+backups.start();
+
 const llm = new LmStudioClient(config.lmStudioUrl);
 const memory = new ChatMemory({ db, llm });
 const generations = new GenerationManager({ db, llm, concurrency: config.llmConcurrency, onComplete: (chatId) => void memory.maybeSummarize(chatId) });
@@ -49,6 +53,7 @@ const deps: Deps = {
   llm,
   generations,
   memory,
+  backups,
   limits: { ip: new RateLimiter(30, FIFTEEN_MIN), username: new RateLimiter(5, FIFTEEN_MIN) },
   clientIp,
 };
@@ -68,6 +73,7 @@ serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => 
   for (const u of urls) console.log(`  → ${u}`);
   if (config.publicUrl) console.log(`  → ${config.publicUrl.origin} (through your proxy)`);
   console.log(`  Data: ${config.dataDir}`);
+  console.log(backups.enabled ? `  Backups: ${backups.dir} (daily, keeping ${backups.keep})` : '  Backups: off (NW_BACKUP_KEEP=0)');
   console.log(`  LM Studio: ${config.lmStudioUrl}`);
   if (setup.token) {
     console.log(`\n  First-run setup: open the app and enter this setup code to create your admin account:`);
