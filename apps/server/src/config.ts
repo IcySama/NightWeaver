@@ -1,0 +1,33 @@
+import { resolve } from 'node:path';
+import { z } from 'zod';
+
+const bool = z
+  .enum(['true', 'false', '1', '0'])
+  .transform((v) => v === 'true' || v === '1');
+
+const schema = z.object({
+  NW_HOST: z.string().default('0.0.0.0'),
+  NW_PORT: z.coerce.number().int().min(1).max(65535).default(8420),
+  /** Where the database and uploaded assets live. */
+  NW_DATA_DIR: z.string().default(resolve(import.meta.dirname, '../../../data')),
+  NW_LMSTUDIO_URL: z.url().default('http://127.0.0.1:1234'),
+  /** Only enable behind a reverse proxy you control (Tailscale Serve, Caddy). */
+  NW_TRUST_PROXY: bool.default(false),
+});
+
+export type Config = {
+  host: string;
+  port: number;
+  dataDir: string;
+  lmStudioUrl: string;
+  trustProxy: boolean;
+};
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
+  }
+  const e = parsed.data;
+  return { host: e.NW_HOST, port: e.NW_PORT, dataDir: resolve(e.NW_DATA_DIR), lmStudioUrl: e.NW_LMSTUDIO_URL, trustProxy: e.NW_TRUST_PROXY };
+}

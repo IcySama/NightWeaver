@@ -1,0 +1,101 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/fraunces';
+@import '@fontsource-variable/fraunces/wght-italic.css';
+@import '@fontsource-variable/inter';
+
+/* Phones held sideways: little height, so navigation moves to a side rail. */
+@custom-variant landscape-phone {
+  @media (orientation: landscape) and (max-height: 540px) and (max-width: 1023.98px) {
+    @slot;
+  }
+}
+
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Fraunces Variable', ui-serif, Georgia, serif;
+
+  /* Ink: layered night surfaces, slightly violet. */
+  --color-ink-950: #07060b;
+  --color-ink-900: #0d0b14;
+  --color-ink-850: #13101c;
+  --color-ink-800: #1a1625;
+  --color-ink-700: #262035;
+  --color-ink-600: #352d48;
+
+  /* Mist: warm off-white text scale. */
+  --color-mist-50: #f7f3ee;
+  --color-mist-200: #d9d2e3;
+  --color-mist-400: #a59db4;
+  --color-mist-500: #7d768c;
+
+  /* The "thread": moonlight → ember rose → violet. */
+  --color-moon: #f2c98b;
+  --color-ember: #e8798f;
+  --color-violet: #8b6cf6;
+  --color-danger: #f0717a;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-drift: nw-drift 18s ease-in-out infinite alternate;
+  @keyframes nw-drift {
+    from { transform: translateY(-12px); }
+    to { transform: translateY(12px); }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+  }
+  html {
+    /* Stop iOS from enlarging text on rotation; sizes below already adapt. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    @apply min-h-dvh bg-ink-950 font-sans text-mist-50 antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+    overscroll-behavior-y: none;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-ember) 40%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-moon);
+    outline-offset: 2px;
+  }
+}
+
+@utility text-thread {
+  background: linear-gradient(110deg, var(--color-moon), var(--color-ember) 50%, var(--color-violet));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility bg-thread {
+  background: linear-gradient(110deg, var(--color-moon), var(--color-ember) 50%, var(--color-violet));
+}
+
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@utility px-safe {
+  padding-left: max(1.25rem, env(safe-area-inset-left));
+  padding-right: max(1.25rem, env(safe-area-inset-right));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
