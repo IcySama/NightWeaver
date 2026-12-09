@@ -29,7 +29,7 @@ export function useChatStream(chatId: string, generating: boolean) {
   const finish = useCallback(
     (message: ChatMessageDto) => {
       qc.setQueryData<ChatDetail>(chatQuery(chatId).queryKey, (old) =>
-        old ? { ...old, generating: false, messages: old.messages.map((m) => (m.id === message.id ? message : m)) } : old,
+        old ? { ...old, generating: false, messages: old.messages.map((m) => (m.id === message.id ? { ...m, ...message } : m)) } : old,
       );
       qc.invalidateQueries({ queryKey: chatsQuery.queryKey, exact: true });
       setLive(null);

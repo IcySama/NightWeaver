@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowUp, RotateCcw, Square, Trash } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Avatar } from '../components/Avatar.tsx';
-import { RoleplayText } from '../components/RoleplayText.tsx';
+import { ChatMessage, type MessageActions } from '../components/ChatMessage.tsx';
 import { Alert, cx } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { chatQuery, chatsQuery, llmStatusQuery, useDeleteChat } from '../lib/queries.ts';
@@ -27,7 +27,7 @@ export function ChatPage() {
     mutationFn: (content: string) => api<{ userMessage: ChatMessageDto; reply: ChatMessageDto }>(`/chats/${chatId}/messages`, { body: { content } }),
     onSuccess: ({ userMessage, reply }) => {
       stick.current = true;
-      updateChat((c) => ({ ...c, generating: true, messages: [...c.messages, userMessage, reply] }));
+      updateChat((c) => ({ ...c, generating: true, messages: [...c.messages, { ...userMessage, siblingIds: [userMessage.id] }, { ...reply, siblingIds: [reply.id] }] }));
       connect();
       qc.invalidateQueries({ queryKey: chatsQuery.queryKey, exact: true });
     },
@@ -35,9 +35,31 @@ export function ChatPage() {
   const retry = useMutation({
     mutationFn: () => api<{ reply: ChatMessageDto }>(`/chats/${chatId}/retry`, { method: 'POST' }),
     onSuccess: ({ reply }) => {
-      updateChat((c) => ({ ...c, generating: true, messages: c.messages.map((m) => (m.id === reply.id ? reply : m)) }));
+      updateChat((c) => ({ ...c, generating: true, messages: c.messages.map((m) => (m.id === reply.id ? { ...m, ...reply } : m)) }));
       connect();
     },
+  });
+
+  // Versions and branches: each call returns the whole updated conversation.
+  const applyDetail = (detail: ChatDetail) => {
+    qc.setQueryData(chatQuery(chatId).queryKey, detail);
+    if (detail.generating) {
+      stick.current = true;
+      connect();
+    }
+    qc.invalidateQueries({ queryKey: chatsQuery.queryKey, exact: true });
+  };
+  const regenerate = useMutation({
+    mutationFn: () => api<ChatDetail>(`/chats/${chatId}/regenerate`, { method: 'POST' }),
+    onSuccess: applyDetail,
+  });
+  const select = useMutation({
+    mutationFn: (messageId: string) => api<ChatDetail>(`/chats/${chatId}/select`, { body: { messageId } }),
+    onSuccess: applyDetail,
+  });
+  const edit = useMutation({
+    mutationFn: ({ messageId, content }: { messageId: string; content: string }) => api<ChatDetail>(`/chats/${chatId}/messages/${messageId}`, { method: 'PATCH', body: { content } }),
+    onSuccess: applyDetail,
   });
   const stop = useMutation({ mutationFn: () => api(`/chats/${chatId}/stop`, { method: 'POST' }) });
 
@@ -52,6 +74,12 @@ export function ChatPage() {
 
   const generating = (chat?.generating ?? false) || live !== null;
   const last = chat?.messages.at(-1);
+  const actions: MessageActions = {
+    locked: generating || regenerate.isPending || select.isPending || edit.isPending || send.isPending,
+    select: (id) => select.mutate(id),
+    regenerate: () => regenerate.mutate(),
+    edit: (messageId, content) => edit.mutateAsync({ messageId, content }).then(() => true, () => false),
+  };
   const canRetry = !generating && last?.role === 'assistant' && (last.status === 'error' || last.status === 'cancelled') && chat!.messages.length > 1;
 
   return (
@@ -94,8 +122,16 @@ export function ChatPage() {
         className="relative flex-1 overflow-y-auto overscroll-contain"
       >
         <div className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6 lg:px-8">
-          {chat?.messages.map((m) => (
-            <Message key={m.id} message={m} live={live?.messageId === m.id ? live : null} characterName={chat.character.name} avatar={chat.character.avatar} />
+          {chat?.messages.map((m, i) => (
+            <ChatMessage
+              key={m.id}
+              message={m}
+              live={live?.messageId === m.id ? live : null}
+              isLast={i === chat.messages.length - 1}
+              characterName={chat.character.name}
+              avatar={chat.character.avatar}
+              actions={actions}
+            />
           ))}
           {canRetry && (
             <div className="flex justify-center">
@@ -104,7 +140,10 @@ export function ChatPage() {
               </button>
             </div>
           )}
-          {(send.error || retry.error) && <Alert>{(send.error ?? retry.error)!.message}</Alert>}
+          {(() => {
+            const err = send.error ?? retry.error ?? regenerate.error ?? select.error ?? edit.error;
+            return err && <Alert>{err.message}</Alert>;
+          })()}
         </div>
       </div>
 
@@ -171,46 +210,6 @@ function EngineStatus({ generating, live, mood }: { generating: boolean; live: L
         {text}
       </motion.p>
     </AnimatePresence>
-  );
-}
-
-function Message({ message: m, live, characterName, avatar }: { message: ChatMessageDto; live: LiveReply | null; characterName: string; avatar: string | null }) {
-  if (m.role === 'user')
-    return (
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="ml-auto max-w-[85%] rounded-3xl rounded-br-lg border border-ember/20 bg-gradient-to-br from-ember/15 to-violet/15 px-4 py-3 text-[15.5px] leading-relaxed text-mist-50 lg:max-w-[75%]">
-        <RoleplayText text={m.content} />
-      </motion.div>
-    );
-
-  const content = live ? live.content : m.content;
-  const pending = live ? !live.content : m.status === 'pending' || (m.status === 'streaming' && !m.content);
-  return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex max-w-full gap-3">
-      <Avatar hash={avatar} name={characterName} className="mt-1 size-8" />
-      <div className="min-w-0 flex-1">
-        <p className="mb-1 text-xs font-medium text-mist-500">{characterName}</p>
-        {pending ? (
-          <TypingDots />
-        ) : (
-          <div className="text-[15.5px] leading-relaxed text-mist-200">
-            <RoleplayText text={content} />
-            {live && <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-full bg-moon/70" />}
-          </div>
-        )}
-        {!live && m.status === 'error' && <p className="mt-2 text-sm text-danger">{m.error ?? 'This reply failed.'}</p>}
-        {!live && m.status === 'cancelled' && <p className="mt-1 text-xs text-mist-500">Stopped</p>}
-      </div>
-    </motion.div>
-  );
-}
-
-function TypingDots() {
-  return (
-    <div className="flex h-6 items-center gap-1" aria-label="Writing">
-      {[0, 1, 2].map((i) => (
-        <motion.span key={i} className="size-2 rounded-full bg-mist-400" animate={{ opacity: [0.25, 1, 0.25] }} transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.18 }} />
-      ))}
-    </div>
   );
 }
 

@@ -1,0 +1,1 @@
+ALTER TABLE `messages` ADD `active_child_id` text;

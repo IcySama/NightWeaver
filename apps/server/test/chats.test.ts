@@ -1,41 +1,11 @@
-import type { GenerationEvent } from '@nightweaver/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { b64, makePng, tEXt, v2Card } from '../../../packages/cards/test/helpers.ts';
 import { messages } from '../src/db/schema.ts';
 import { GenerationManager } from '../src/llm/generation.ts';
 import { LlmError } from '../src/llm/lmstudio.ts';
+import { cardPng, importCard, readEvents, startChat, waitFor } from './chat-helpers.ts';
 import { makeHarness, setupAdmin, type Client } from './harness.ts';
-
-const cardPng = () => new Blob([new Uint8Array(makePng([tEXt('chara', b64(v2Card))]))], { type: 'image/png' });
-
-async function importCard(client: Client, fields: Record<string, string> = {}) {
-  const r = await client.upload('/characters/import', { file: cardPng(), ...fields });
-  expect(r.status).toBe(201);
-  return r.json.character as { id: string; avatar: string; name: string };
-}
-
-/** Reads SSE events until the stream ends. */
-async function readEvents(client: Client, chatId: string): Promise<GenerationEvent[]> {
-  const res = await client.raw(`/chats/${chatId}/events`);
-  expect(res.headers.get('content-type')).toContain('text/event-stream');
-  const text = await res.text();
-  return text
-    .split('\n')
-    .filter((l) => l.startsWith('data:'))
-    .map((l) => JSON.parse(l.slice(5)));
-}
-
-async function startChat(client: Client) {
-  const character = await importCard(client);
-  const { id } = (await client.post('/chats', { characterId: character.id })).json;
-  return { character, chatId: id as string };
-}
-
-const waitFor = async (fn: () => boolean) => {
-  for (let i = 0; i < 200 && !fn(); i++) await new Promise((r) => setTimeout(r, 5));
-  expect(fn()).toBe(true);
-};
+import { makePng } from '../../../packages/cards/test/helpers.ts';
 
 describe('character import', () => {
   it('imports a PNG card with its portrait and source link', async () => {
