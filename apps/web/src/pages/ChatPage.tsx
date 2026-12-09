@@ -85,13 +85,15 @@ export function ChatPage() {
   const canRetry = !generating && last?.role === 'assistant' && (last.status === 'error' || last.status === 'cancelled') && chat!.messages.length > 1;
 
   return (
-    <div className="relative flex h-dvh flex-col overflow-hidden">
+    <div className="relative isolate flex h-dvh flex-col overflow-hidden">
       {/* Character ambience */}
       {chat?.character.avatar && (
-        <img src={assetUrl(chat.character.avatar, 'card')} alt="" aria-hidden className="pointer-events-none absolute inset-0 size-full scale-125 object-cover opacity-[0.12] blur-3xl" />
+        <img src={assetUrl(chat.character.avatar, 'card')} alt="" aria-hidden className="pointer-events-none absolute inset-0 -z-10 size-full scale-125 object-cover opacity-[0.12] blur-3xl" />
       )}
 
-      <header className="relative z-10 flex items-center gap-3 border-b border-ink-800/80 bg-ink-950/70 px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-xl">
+      {/* No backdrop-filter here or on the composer: nothing scrolls beneath them, and on iOS a
+          backdrop blur over the blurred ambience above smears the header's own text. */}
+      <header className="relative z-10 flex items-center gap-3 border-b border-ink-800/80 bg-ink-950/90 px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <Link to="/chats" aria-label="Back to chats" className="grid size-10 place-items-center rounded-full hover:bg-ink-800">
           <ArrowLeft className="size-5" />
         </Link>
@@ -246,7 +248,7 @@ function Composer({ generating, sending, onSend, onStop, placeholder }: { genera
   };
 
   return (
-    <div className="relative z-10 border-t border-ink-800/80 bg-ink-950/80 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl">
+    <div className="relative z-10 border-t border-ink-800/80 bg-ink-950/90 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
       <div className="mx-auto flex max-w-3xl items-end gap-2 lg:px-5">
         <textarea
           ref={area}
