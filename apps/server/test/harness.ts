@@ -16,7 +16,7 @@ import type { Deps } from '../src/http/context.ts';
 export const SETUP_TOKEN = 'test-setup-token';
 export const ORIGIN = 'http://nightweaver.test';
 
-const config: Config = { host: '127.0.0.1', port: 0, dataDir: ':memory:', lmStudioUrl: 'http://127.0.0.1:1', trustProxy: false, llmConcurrency: 1 };
+const config: Config = { host: '127.0.0.1', port: 0, dataDir: ':memory:', lmStudioUrl: 'http://127.0.0.1:1', trustProxy: false, publicUrl: null, llmConcurrency: 1 };
 
 /**
  * Scriptable stand-in for LM Studio. Each reply streams `reply` word by word;
@@ -77,13 +77,13 @@ export class FakeLlm implements LlmClient {
   }
 }
 
-export function makeHarness() {
+export function makeHarness(opts: { config?: Partial<Config>; webDist?: string } = {}) {
   const db = openDb(':memory:');
   const llm = new FakeLlm();
   const memory = new ChatMemory({ db, llm });
   const deps: Deps = {
     db,
-    config,
+    config: { ...config, ...opts.config },
     setup: { token: SETUP_TOKEN },
     assets: new AssetStore(mkdtempSync(join(tmpdir(), 'nw-test-'))),
     llm,
@@ -92,7 +92,7 @@ export function makeHarness() {
     limits: { ip: new RateLimiter(30, 60_000), username: new RateLimiter(5, 60_000) },
     clientIp: (c) => c.req.header('x-test-ip') ?? '10.0.0.1',
   };
-  const app = createApp(deps);
+  const app = createApp(deps, { webDist: opts.webDist });
   return { deps, app, llm, client: () => new Client(app) };
 }
 
