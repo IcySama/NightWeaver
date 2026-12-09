@@ -1,13 +1,13 @@
 import { assetUrl } from '@nightweaver/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { ArrowLeft, ExternalLink, MessageCircle, Trash } from 'lucide-react';
+import { Link, useCanGoBack, useNavigate, useParams, useRouter } from '@tanstack/react-router';
+import { ArrowLeft, ExternalLink, Heart, MessageCircle, Trash } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState, type ReactNode } from 'react';
 import { RoleplayText } from '../components/RoleplayText.tsx';
 import { Alert, Button, cx } from '../components/ui.tsx';
 import { meQuery } from '../lib/auth.ts';
-import { characterQuery, chatsQuery, useDeleteCharacter, useStartChat } from '../lib/queries.ts';
+import { characterQuery, chatsQuery, useDeleteCharacter, useSetSaved, useStartChat } from '../lib/queries.ts';
 
 export function CharacterPage() {
   const { characterId } = useParams({ strict: false }) as { characterId: string };
@@ -16,6 +16,9 @@ export function CharacterPage() {
   const { data: me } = useQuery(meQuery);
   const startChat = useStartChat();
   const del = useDeleteCharacter();
+  const save = useSetSaved();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
   const navigate = useNavigate();
   const [greeting, setGreeting] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -52,9 +55,28 @@ export function CharacterPage() {
           </>
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-ink-950 via-ink-950/40 to-ink-950/10" />
-        <Link to="/library" aria-label="Back to library" className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-ink-950/60 backdrop-blur">
+        {/* Back to wherever you came from (Discover, library, a chat); the library otherwise. */}
+        <Link
+          to="/library"
+          onClick={(e) => {
+            if (!canGoBack) return;
+            e.preventDefault();
+            router.history.back();
+          }}
+          aria-label="Back"
+          className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-ink-950/60 backdrop-blur"
+        >
           <ArrowLeft className="size-5" />
         </Link>
+        <button
+          onClick={() => save.mutate({ id: c.id, saved: !c.saved })}
+          disabled={save.isPending}
+          aria-label={c.saved ? 'Remove from saved' : 'Save'}
+          aria-pressed={c.saved}
+          className={cx('absolute right-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-ink-950/60 backdrop-blur transition active:scale-90', c.saved ? 'text-ember' : 'text-mist-200 hover:text-ember')}
+        >
+          <Heart className={cx('size-5', c.saved && 'fill-current')} />
+        </button>
         <div className="absolute inset-x-0 bottom-0 mx-auto max-w-3xl px-5 pb-6 lg:px-10">
           <h1 className="font-display text-[clamp(2.25rem,1.6rem+3vw,3.5rem)] font-medium leading-none tracking-tight">{c.name}</h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-mist-400">

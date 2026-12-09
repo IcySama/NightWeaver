@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 const id = () => text('id').primaryKey().$defaultFn(() => crypto.randomUUID());
 const createdAt = () => integer('created_at', { mode: 'timestamp_ms' }).notNull().default(sql`(unixepoch('subsec') * 1000)`);
@@ -117,6 +117,21 @@ export const messages = sqliteTable(
     createdAt: createdAt(),
   },
   (t) => [index('messages_chat_idx').on(t.chatId), index('messages_parent_idx').on(t.parentId)],
+);
+
+/**
+ * How a user reacted to a character in Discover: 'like' saves it (bookmarks), 'pass' hides it
+ * from the deck until passes are reset. One reaction per user and character.
+ */
+export const characterReactions = sqliteTable(
+  'character_reactions',
+  {
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    characterId: text('character_id').notNull().references(() => characters.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['like', 'pass'] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.characterId] })],
 );
 
 /** Small instance-wide settings stored as JSON (e.g. the selected model). */

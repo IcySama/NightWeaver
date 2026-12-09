@@ -97,8 +97,8 @@ Real cards live in `fixtures/private/` (gitignored — third-party content is ne
 
 0. Foundation — monorepo, server skeleton, migrations, auth & invites, security baseline, design tokens, app shell. **Done (2026-12-09).**
 1. Core slice — LM Studio integration, card import, library, streaming persisted chat. **Milestone:** import a Character Tavern card on the phone and chat, surviving screen lock. **Done (2026-12-09).** Generation runs on the server independently of the HTTP request (queue, periodic flush to SQLite, SSE with snapshot-on-reconnect), so locking the phone or closing the tab never loses a reply.
-2. Roleplay depth — regenerate/alternatives, edit, branching, personas, alternate greetings, macros, example dialogue, presets, token budgeting.
-3. Discovery — swipe deck, bookmarks, profiles, filters, search.
+2. Roleplay depth — regenerate/alternatives, edit, branching, personas, alternate greetings, macros, example dialogue, presets, token budgeting. **In progress:** versions, editing, branching and swipeable greetings are done (plus character moods); personas, load-time context size and presets remain.
+3. Discovery — swipe deck, bookmarks, profiles, filters, search. **Done (2026-12-09):** deck of unswiped characters (unchatted first, daily-stable shuffle), save/pass/undo, tag and text filters shared by deck and library. Deck and library read through one visibility rule, so friends' shared characters join in Phase 4 without changes here.
 4. Social — friends, visibility, shared library, friends feed.
 5. Memory — lorebooks, summaries, vector memories, relationships.
 6. Polish — PWA + Tailscale HTTPS, offline shell, backups/export, performance, accessibility, CHARX.

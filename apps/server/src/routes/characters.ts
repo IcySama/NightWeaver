@@ -1,12 +1,14 @@
 import { CardImportError, parseCardFile, MAX_CARD_FILE_BYTES } from '@nightweaver/cards';
-import { sourceUrlSchema, type ImportResult } from '@nightweaver/shared';
+import { reactionRequest, sourceUrlSchema, type ImportResult } from '@nightweaver/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
-import { characters } from '../db/schema.ts';
+import type { Db } from '../db/index.ts';
+import { characterReactions, characters } from '../db/schema.ts';
 import type { AppEnv } from '../http/context.ts';
 import { toCharacterDetail, toCharacterSummary } from '../http/dto.ts';
 import { ApiError } from '../http/errors.ts';
 import { currentUser, requireUser } from '../http/session.ts';
+import { jsonBody } from '../http/validate.ts';
 
 const notFound = () => new ApiError(404, 'NOT_FOUND', 'Character not found.');
 
@@ -21,12 +23,30 @@ export function findOwnCharacter(c: Context<AppEnv>, id: string) {
   return row;
 }
 
+/**
+ * Which characters a user can see. For now only their own; friends' shared characters join
+ * here with the social features, and every list (library, Discover) follows automatically.
+ */
+export const visibleTo = (userId: string) => eq(characters.ownerId, userId);
+
+/** Ids of the characters this user saved. */
+export function savedIds(db: Db, userId: string): Set<string> {
+  const rows = db
+    .select({ id: characterReactions.characterId })
+    .from(characterReactions)
+    .where(and(eq(characterReactions.userId, userId), eq(characterReactions.kind, 'like')))
+    .all();
+  return new Set(rows.map((r) => r.id));
+}
+
 export const characterRoutes = new Hono<AppEnv>()
   .use(requireUser)
 
   .get('/', (c) => {
-    const rows = c.var.deps.db.select().from(characters).where(eq(characters.ownerId, currentUser(c).id)).orderBy(desc(characters.createdAt)).all();
-    return c.json({ characters: rows.map(toCharacterSummary) });
+    const user = currentUser(c);
+    const rows = c.var.deps.db.select().from(characters).where(visibleTo(user.id)).orderBy(desc(characters.createdAt)).all();
+    const saved = savedIds(c.var.deps.db, user.id);
+    return c.json({ characters: rows.map((r) => toCharacterSummary(r, saved.has(r.id), user.displayName)) });
   })
 
   .post('/import', async (c) => {
@@ -85,11 +105,36 @@ export const characterRoutes = new Hono<AppEnv>()
       })
       .returning()
       .get();
-    const result: ImportResult = { character: toCharacterDetail(row), warnings };
+    const result: ImportResult = { character: toCharacterDetail(row, false, currentUser(c).displayName), warnings };
     return c.json(result, 201);
   })
 
-  .get('/:id', (c) => c.json({ character: toCharacterDetail(findOwnCharacter(c, c.req.param('id'))) }))
+  .get('/:id', (c) => {
+    const user = currentUser(c);
+    const row = findOwnCharacter(c, c.req.param('id'));
+    return c.json({ character: toCharacterDetail(row, savedIds(c.var.deps.db, user.id).has(row.id), user.displayName) });
+  })
+
+  /** Save (like) or pass on a character; a new reaction replaces the old one. */
+  .put('/:id/reaction', jsonBody(reactionRequest), (c) => {
+    const row = findOwnCharacter(c, c.req.param('id'));
+    const { kind } = c.req.valid('json');
+    c.var.deps.db
+      .insert(characterReactions)
+      .values({ userId: currentUser(c).id, characterId: row.id, kind })
+      .onConflictDoUpdate({ target: [characterReactions.userId, characterReactions.characterId], set: { kind, createdAt: new Date() } })
+      .run();
+    return c.body(null, 204);
+  })
+
+  .delete('/:id/reaction', (c) => {
+    const row = findOwnCharacter(c, c.req.param('id'));
+    c.var.deps.db
+      .delete(characterReactions)
+      .where(and(eq(characterReactions.userId, currentUser(c).id), eq(characterReactions.characterId, row.id)))
+      .run();
+    return c.body(null, 204);
+  })
 
   .delete('/:id', (c) => {
     const row = findOwnCharacter(c, c.req.param('id'));

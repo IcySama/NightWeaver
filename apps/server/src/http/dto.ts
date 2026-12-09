@@ -13,17 +13,36 @@ export const toMessageDto = (m: Message): ChatMessageDto => ({
   createdAt: m.createdAt.toISOString(),
 });
 
-export const toCharacterSummary = (c: Character): CharacterSummary => ({
+/** Plain-text teaser: creator notes if any, else the description, without markup or macros. */
+export function tagline(c: Pick<Character, 'name' | 'creatorNotes' | 'description'>, userName = 'you', max = 220): string {
+  const source = c.creatorNotes.trim() || c.description;
+  const text = source
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\{\{char\}\}|<BOT>/gi, c.name)
+    .replace(/\{\{user\}\}|<USER>/gi, userName)
+    .replace(/\{\{[^}]*\}\}/g, '')
+    .replace(/[*_~`#>|]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max * 0.6)).trimEnd()}…`;
+}
+
+export const toCharacterSummary = (c: Character, saved = false, userName?: string): CharacterSummary => ({
   id: c.id,
   name: c.name,
   creator: c.creator,
   tags: c.tags,
   avatar: c.avatarHash,
+  tagline: tagline(c, userName),
+  saved,
   createdAt: c.createdAt.toISOString(),
 });
 
-export const toCharacterDetail = (c: Character): CharacterDetail => ({
-  ...toCharacterSummary(c),
+export const toCharacterDetail = (c: Character, saved = false, userName?: string): CharacterDetail => ({
+  ...toCharacterSummary(c, saved, userName),
   nickname: c.nickname,
   description: c.description,
   personality: c.personality,

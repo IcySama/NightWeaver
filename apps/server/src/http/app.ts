@@ -8,6 +8,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { assetRoutes } from '../routes/assets.ts';
 import { authRoutes } from '../routes/auth.ts';
 import { characterRoutes } from '../routes/characters.ts';
+import { discoverRoutes } from '../routes/discover.ts';
 import { chatRoutes } from '../routes/chats.ts';
 import { llmRoutes } from '../routes/llm.ts';
 import { inviteRoutes } from '../routes/invites.ts';
@@ -38,6 +39,7 @@ export function createApp(deps: Deps, options: AppOptions = {}) {
     .route('/', authRoutes)
     .route('/invites', inviteRoutes)
     .route('/characters', characterRoutes)
+    .route('/discover', discoverRoutes)
     .route('/chats', chatRoutes)
     .route('/llm', llmRoutes)
     .route('/assets', assetRoutes);
