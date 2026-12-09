@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Check, Copy, LogOut, Plus, Ticket, X } from 'lucide-react';
 import { useState } from 'react';
+import { EnginePanel } from '../components/EnginePanel.tsx';
 import { Alert, Button, cx, PageHeader } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { meQuery, useLogout } from '../lib/auth.ts';
@@ -16,7 +17,7 @@ export function YouPage() {
   return (
     <>
       <PageHeader title="You" />
-      <div className="flex max-w-2xl flex-col gap-6 px-5 lg:px-10">
+      <div className="flex max-w-2xl flex-col gap-6 px-5 pb-8 lg:px-10">
         <section className="flex items-center gap-4 rounded-3xl border border-ink-800 bg-ink-900/70 p-5">
           <div className="grid size-14 shrink-0 place-items-center rounded-2xl bg-thread font-display text-2xl text-ink-950">
             {me.displayName.slice(0, 1).toUpperCase()}
@@ -34,6 +35,7 @@ export function YouPage() {
           </Button>
         </section>
 
+        <EnginePanel canEdit={me.role === 'admin'} />
         {me.role === 'admin' && <InvitesPanel />}
       </div>
     </>

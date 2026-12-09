@@ -5,7 +5,11 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { csrf } from 'hono/csrf';
 import { secureHeaders } from 'hono/secure-headers';
+import { assetRoutes } from '../routes/assets.ts';
 import { authRoutes } from '../routes/auth.ts';
+import { characterRoutes } from '../routes/characters.ts';
+import { chatRoutes } from '../routes/chats.ts';
+import { llmRoutes } from '../routes/llm.ts';
 import { inviteRoutes } from '../routes/invites.ts';
 import type { AppEnv, Deps } from './context.ts';
 import { ApiError } from './errors.ts';
@@ -17,17 +21,26 @@ export interface AppOptions {
 }
 
 export function createApp(deps: Deps, options: AppOptions = {}) {
-  const api = new Hono<AppEnv>()
-    .use(bodyLimit({
-      maxSize: 1024 * 1024,
+  const limit = (maxSize: number) =>
+    bodyLimit({
+      maxSize,
       onError: () => {
         throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'That request is too large.');
       },
-    }))
+    });
+  const smallBody = limit(1024 * 1024);
+  const uploadBody = limit(21 * 1024 * 1024);
+
+  const api = new Hono<AppEnv>()
+    .use((c, next) => (c.req.path.endsWith('/characters/import') ? uploadBody(c, next) : smallBody(c, next)))
     .use(loadSession)
     .get('/health', (c) => c.json({ ok: true }))
     .route('/', authRoutes)
-    .route('/invites', inviteRoutes);
+    .route('/invites', inviteRoutes)
+    .route('/characters', characterRoutes)
+    .route('/chats', chatRoutes)
+    .route('/llm', llmRoutes)
+    .route('/assets', assetRoutes);
 
   const app = new Hono<AppEnv>();
 

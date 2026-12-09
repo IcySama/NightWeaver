@@ -20,4 +20,7 @@ export type ApiErrorCode =
   | 'INVALID_CREDENTIALS'
   | 'INVALID_INVITE'
   | 'PAYLOAD_TOO_LARGE'
+  | 'IMPORT_FAILED'
+  | 'LLM_UNAVAILABLE'
+  | 'BUSY'
   | 'INTERNAL';

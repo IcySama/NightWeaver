@@ -41,3 +41,85 @@ export const invites = sqliteTable('invites', {
 });
 
 export type User = typeof users.$inferSelect;
+
+export const characters = sqliteTable(
+  'characters',
+  {
+    id: id(),
+    ownerId: text('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    nickname: text('nickname').notNull().default(''),
+    description: text('description').notNull().default(''),
+    personality: text('personality').notNull().default(''),
+    scenario: text('scenario').notNull().default(''),
+    firstMessage: text('first_message').notNull().default(''),
+    alternateGreetings: text('alternate_greetings', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    exampleMessages: text('example_messages').notNull().default(''),
+    systemPrompt: text('system_prompt').notNull().default(''),
+    postHistoryInstructions: text('post_history_instructions').notNull().default(''),
+    creatorNotes: text('creator_notes').notNull().default(''),
+    creator: text('creator').notNull().default(''),
+    characterVersion: text('character_version').notNull().default(''),
+    tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    /** Where the card came from (e.g. its Character Tavern page), entered by the importer. */
+    sourceUrl: text('source_url').notNull().default(''),
+    /** Card format it was imported from. */
+    sourceSpec: text('source_spec', { enum: ['v1', 'v2', 'v3'] }).notNull(),
+    /** Original card JSON, kept for lossless export. */
+    rawCard: text('raw_card', { mode: 'json' }).notNull(),
+    characterBook: text('character_book', { mode: 'json' }),
+    /** SHA-256 of the portrait in the asset store, if any. */
+    avatarHash: text('avatar_hash'),
+    visibility: text('visibility', { enum: ['private', 'friends', 'public'] }).notNull().default('private'),
+    createdAt: createdAt(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().default(sql`(unixepoch('subsec') * 1000)`),
+  },
+  (t) => [index('characters_owner_idx').on(t.ownerId)],
+);
+
+export const chats = sqliteTable(
+  'chats',
+  {
+    id: id(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    characterId: text('character_id').notNull().references(() => characters.id, { onDelete: 'cascade' }),
+    /** Leaf of the active conversation path. */
+    headMessageId: text('head_message_id'),
+    createdAt: createdAt(),
+    /** Last activity, for sorting the chat list. */
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().default(sql`(unixepoch('subsec') * 1000)`),
+  },
+  (t) => [index('chats_user_idx').on(t.userId, t.updatedAt)],
+);
+
+/**
+ * Messages form a tree (parent_id) so regenerations and edits can become siblings later.
+ * The visible conversation is the path from chats.head_message_id up to the root.
+ */
+export const messages = sqliteTable(
+  'messages',
+  {
+    id: id(),
+    chatId: text('chat_id').notNull().references(() => chats.id, { onDelete: 'cascade' }),
+    parentId: text('parent_id'),
+    role: text('role', { enum: ['user', 'assistant'] }).notNull(),
+    content: text('content').notNull().default(''),
+    /** Model reasoning, kept apart from the visible reply. */
+    reasoning: text('reasoning').notNull().default(''),
+    status: text('status', { enum: ['complete', 'pending', 'streaming', 'error', 'cancelled'] }).notNull().default('complete'),
+    error: text('error'),
+    model: text('model'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('messages_chat_idx').on(t.chatId), index('messages_parent_idx').on(t.parentId)],
+);
+
+/** Small instance-wide settings stored as JSON (e.g. the selected model). */
+export const appSettings = sqliteTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: text('value', { mode: 'json' }).notNull(),
+});
+
+export type Character = typeof characters.$inferSelect;
+export type Chat = typeof chats.$inferSelect;
+export type Message = typeof messages.$inferSelect;

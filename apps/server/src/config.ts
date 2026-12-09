@@ -13,6 +13,8 @@ const schema = z.object({
   NW_LMSTUDIO_URL: z.url().default('http://127.0.0.1:1234'),
   /** Only enable behind a reverse proxy you control (Tailscale Serve, Caddy). */
   NW_TRUST_PROXY: bool.default(false),
+  /** Replies generated at the same time. LM Studio's default is 4 parallel slots. */
+  NW_LLM_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
 });
 
 export type Config = {
@@ -21,6 +23,7 @@ export type Config = {
   dataDir: string;
   lmStudioUrl: string;
   trustProxy: boolean;
+  llmConcurrency: number;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -29,5 +32,5 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
   }
   const e = parsed.data;
-  return { host: e.NW_HOST, port: e.NW_PORT, dataDir: resolve(e.NW_DATA_DIR), lmStudioUrl: e.NW_LMSTUDIO_URL, trustProxy: e.NW_TRUST_PROXY };
+  return { host: e.NW_HOST, port: e.NW_PORT, dataDir: resolve(e.NW_DATA_DIR), lmStudioUrl: e.NW_LMSTUDIO_URL, trustProxy: e.NW_TRUST_PROXY, llmConcurrency: e.NW_LLM_CONCURRENCY };
 }

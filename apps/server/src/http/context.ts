@@ -3,6 +3,9 @@ import type { Config } from '../config.ts';
 import type { Db } from '../db/index.ts';
 import type { SessionUser } from '../auth/sessions.ts';
 import type { RateLimiter } from '../auth/rate-limit.ts';
+import type { AssetStore } from '../assets.ts';
+import type { GenerationManager } from '../llm/generation.ts';
+import type { LlmClient } from '../llm/lmstudio.ts';
 
 export interface SetupState {
   /** One-time code printed to the server console while no admin exists; null once setup is complete. */
@@ -13,6 +16,9 @@ export interface Deps {
   db: Db;
   config: Config;
   setup: SetupState;
+  assets: AssetStore;
+  llm: LlmClient;
+  generations: GenerationManager;
   limits: {
     /** Auth attempts per client IP. */
     ip: RateLimiter;

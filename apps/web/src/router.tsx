@@ -3,6 +3,8 @@ import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect
 import { AppShell } from './components/AppShell.tsx';
 import { ErrorScreen } from './components/ErrorScreen.tsx';
 import { meQuery, setupStatusQuery } from './lib/auth.ts';
+import { CharacterPage } from './pages/CharacterPage.tsx';
+import { ChatPage } from './pages/ChatPage.tsx';
 import { ChatsPage } from './pages/ChatsPage.tsx';
 import { DiscoverPage } from './pages/DiscoverPage.tsx';
 import { JoinPage } from './pages/JoinPage.tsx';
@@ -70,6 +72,8 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => appRoute, path: '/chats', component: ChatsPage }),
     createRoute({ getParentRoute: () => appRoute, path: '/library', component: LibraryPage }),
     createRoute({ getParentRoute: () => appRoute, path: '/you', component: YouPage }),
+    createRoute({ getParentRoute: () => appRoute, path: '/characters/$characterId', component: CharacterPage }),
+    createRoute({ getParentRoute: () => appRoute, path: '/chats/$chatId', component: ChatPage }),
   ]),
 ]);
 
