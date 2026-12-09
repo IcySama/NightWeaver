@@ -9,7 +9,7 @@ export function LoginPage() {
   const login = useLogin();
   const form = useFormState();
   const navigate = useNavigate();
-  const { redirect } = useSearch({ from: '/login' });
+  const { redirect } = useSearch({ strict: false });
 
   return (
     <AuthLayout

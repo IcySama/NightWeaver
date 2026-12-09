@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell.tsx';
+import { ErrorScreen } from './components/ErrorScreen.tsx';
 import { meQuery, setupStatusQuery } from './lib/auth.ts';
 import { ChatsPage } from './pages/ChatsPage.tsx';
 import { DiscoverPage } from './pages/DiscoverPage.tsx';
@@ -16,6 +17,8 @@ interface RouterContext {
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: Outlet,
+  errorComponent: ({ error }) => <ErrorScreen error={error} />,
+  notFoundComponent: () => <ErrorScreen notFound />,
   beforeLoad: async ({ context, location }) => {
     const { needsSetup } = await context.queryClient.ensureQueryData(setupStatusQuery);
     if (needsSetup && location.pathname !== '/setup') throw redirect({ to: '/setup' });

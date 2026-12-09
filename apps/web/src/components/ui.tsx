@@ -87,7 +87,7 @@ export function Logo({ className }: { className?: string }) {
 
 export function EmptyState({ icon, title, children, action }: { icon: ReactNode; title: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="mx-auto flex max-w-sm flex-col items-center px-6 py-16 text-center">
+    <div className="mx-auto flex max-w-sm flex-col items-center px-6 py-[clamp(2rem,8dvh,4rem)] text-center landscape-phone:py-4">
       <div className="mb-6 grid size-16 place-items-center rounded-3xl border border-ink-700 bg-ink-850 text-moon">{icon}</div>
       <h2 className="font-display text-2xl font-medium">{title}</h2>
       <p className="mt-2 text-[15px] leading-relaxed text-mist-400">{children}</p>
@@ -98,9 +98,9 @@ export function EmptyState({ icon, title, children, action }: { icon: ReactNode;
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <header className="flex items-end justify-between gap-4 px-5 pb-4 pt-6 lg:px-10 lg:pt-10">
+    <header className="flex items-end justify-between gap-4 px-5 pb-4 pt-6 lg:px-10 lg:pt-10 landscape-phone:pt-4 landscape-phone:pb-2">
       <div>
-        <h1 className="font-display text-[32px] font-medium leading-tight tracking-tight lg:text-4xl">{title}</h1>
+        <h1 className="font-display text-[clamp(1.75rem,1.3rem+2vw,2.5rem)] font-medium leading-tight tracking-tight landscape-phone:text-2xl">{title}</h1>
         {subtitle && <p className="mt-1 text-[15px] text-mist-400">{subtitle}</p>}
       </div>
       {action}

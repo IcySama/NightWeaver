@@ -8,8 +8,8 @@ export function DiscoverPage() {
   return (
     <>
       <PageHeader title="Discover" subtitle="Swipe through characters. Right to start a story." />
-      <div className="flex flex-col items-center px-5 pt-6">
-        <div className="relative h-[420px] w-full max-w-[320px]">
+      <div className="flex flex-col items-center px-5 pt-[clamp(0.5rem,3dvh,1.5rem)] landscape-phone:flex-row landscape-phone:justify-center landscape-phone:gap-10 landscape-phone:pt-0">
+        <div className="relative mt-5 aspect-[3/4] h-[min(440px,calc(100dvh-350px))] min-h-[220px] max-w-full landscape-phone:mt-4 landscape-phone:h-[calc(100dvh-140px)] landscape-phone:min-h-[200px]">
           {[2, 1, 0].map((i) => (
             <motion.div
               key={i}
@@ -28,7 +28,7 @@ export function DiscoverPage() {
             </motion.div>
           ))}
         </div>
-        <Link to="/library" className={buttonClass('ghost', 'mt-10')}>
+        <Link to="/library" className={buttonClass('ghost', 'mt-[clamp(1.5rem,5dvh,2.5rem)] landscape-phone:mt-0')}>
           <Upload className="size-4" /> Go to library
         </Link>
       </div>

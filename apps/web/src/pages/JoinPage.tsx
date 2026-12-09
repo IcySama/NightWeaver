@@ -10,7 +10,7 @@ export function JoinPage() {
   const register = useRegister();
   const form = useFormState();
   const navigate = useNavigate();
-  const { code } = useSearch({ from: '/join' });
+  const { code } = useSearch({ strict: false });
 
   return (
     <AuthLayout

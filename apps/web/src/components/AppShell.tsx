@@ -18,7 +18,7 @@ function useActive() {
 export function AppShell() {
   const isActive = useActive();
   return (
-    <div className="min-h-dvh lg:pl-64">
+    <div className="min-h-dvh lg:pl-64 landscape-phone:pl-[calc(76px+env(safe-area-inset-left))]">
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-ink-800 bg-ink-900/60 px-4 py-6 backdrop-blur lg:flex">
         <Logo className="mb-10 px-3" />
@@ -42,12 +42,25 @@ export function AppShell() {
         </nav>
       </aside>
 
-      <main className="pt-safe pb-[calc(76px+env(safe-area-inset-bottom))] lg:pb-0">
+      {/* Landscape phone rail */}
+      <nav className="fixed inset-y-0 left-0 z-40 hidden w-[calc(76px+env(safe-area-inset-left))] flex-col items-center justify-center gap-1 border-r border-ink-800 bg-ink-950/85 pl-[env(safe-area-inset-left)] backdrop-blur-xl landscape-phone:flex">
+        {NAV.map(({ to, label, icon: Icon }) => (
+          <Link key={to} to={to} aria-label={label} className="relative flex h-14 w-14 flex-col items-center justify-center gap-0.5 rounded-2xl">
+            {isActive(to) && (
+              <motion.span layoutId="nav-rail" className="absolute inset-0 rounded-2xl bg-ink-800" transition={{ type: 'spring', bounce: 0.15, duration: 0.5 }} />
+            )}
+            <Icon className={cx('relative size-5', isActive(to) ? 'text-moon' : 'text-mist-500')} />
+            <span className={cx('relative text-[10px] font-medium', isActive(to) ? 'text-mist-50' : 'text-mist-500')}>{label}</span>
+          </Link>
+        ))}
+      </nav>
+
+      <main className="pt-safe pb-[calc(76px+env(safe-area-inset-bottom))] lg:pb-0 landscape-phone:pb-safe landscape-phone:pr-[env(safe-area-inset-right)]">
         <Outlet />
       </main>
 
       {/* Mobile tab bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-800 bg-ink-950/85 pb-safe backdrop-blur-xl lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-800 bg-ink-950/85 pb-safe backdrop-blur-xl lg:hidden landscape-phone:hidden">
         <div className="mx-auto flex h-[68px] max-w-md items-stretch justify-around px-2">
           {NAV.map(({ to, label, icon: Icon }) => (
             <Link key={to} to={to} className="relative flex flex-1 flex-col items-center justify-center gap-1">
