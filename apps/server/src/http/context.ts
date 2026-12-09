@@ -4,6 +4,7 @@ import type { Db } from '../db/index.ts';
 import type { SessionUser } from '../auth/sessions.ts';
 import type { RateLimiter } from '../auth/rate-limit.ts';
 import type { AssetStore } from '../assets.ts';
+import type { ChatMemory } from '../llm/memory.ts';
 import type { GenerationManager } from '../llm/generation.ts';
 import type { LlmClient } from '../llm/lmstudio.ts';
 
@@ -19,6 +20,7 @@ export interface Deps {
   assets: AssetStore;
   llm: LlmClient;
   generations: GenerationManager;
+  memory: ChatMemory;
   limits: {
     /** Auth attempts per client IP. */
     ip: RateLimiter;

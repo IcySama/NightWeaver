@@ -1,16 +1,17 @@
-import { buildPrompt, applyMacros } from '@nightweaver/prompt';
-import { createChatRequest, editMessageRequest, selectMessageRequest, sendMessageRequest, type ChatDetail, type ChatSummary, type GenerationEvent } from '@nightweaver/shared';
+import { buildPrompt, applyMacros, type LoreBook } from '@nightweaver/prompt';
+import { createChatRequest, editMessageRequest, editSummaryRequest, type ChatMemoryInfo, selectMessageRequest, sendMessageRequest, type ChatDetail, type ChatSummary, type GenerationEvent } from '@nightweaver/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { ChatTree, setHead } from '../chat-tree.ts';
-import { characters, chats, messages, type Character, type Chat, type Message } from '../db/schema.ts';
+import { characters, chats, chatSummaries, messages, type Character, type Chat, type Message } from '../db/schema.ts';
 import type { AppEnv } from '../http/context.ts';
 import { toMessageDto } from '../http/dto.ts';
 import { ApiError } from '../http/errors.ts';
 import { currentUser, requireUser } from '../http/session.ts';
 import { jsonBody } from '../http/validate.ts';
 import { LlmError } from '../llm/lmstudio.ts';
+import { forgetSummariesCovering, storyMessages, summaryForPath } from '../llm/memory.ts';
 import { DEFAULT_LOADED_CONTEXT, getLlmSettings, pickModel } from '../llm/settings.ts';
 import { findVisibleCharacter } from './characters.ts';
 
@@ -45,6 +46,46 @@ function chatDetail(c: Context<AppEnv>, chatId: string): ChatDetail {
   };
 }
 
+/**
+ * The prompt with memory: a summary replaces the part of the story it covers (when this path
+ * contains it), and lorebook entries are matched against the recent messages.
+ */
+function buildMemoryPrompt(c: Context<AppEnv>, character: Character, history: Message[], contextTokens: number, replyTokens: number) {
+  const chatId = history.find((m) => m.chatId)?.chatId;
+  const applied = chatId ? summaryForPath(c.var.deps.db, chatId, history) : null;
+  // Failed replies are not part of the story.
+  const story = storyMessages(applied ? history.slice(applied.index + 1) : history);
+  return buildPrompt({
+    character,
+    user: { name: currentUser(c).displayName },
+    history: story.map((m) => ({ role: m.role, content: m.content })),
+    contextTokens,
+    replyTokens,
+    lore: character.characterBook as LoreBook | null,
+    summary: applied?.row.content ?? null,
+  });
+}
+
+async function memoryInfo(c: Context<AppEnv>, chatId: string): Promise<ChatMemoryInfo> {
+  const { db, llm, memory } = c.var.deps;
+  const { chat, character } = findOwnChat(c, chatId);
+  const path = activePath(c, chat);
+  const settings = getLlmSettings(db);
+  const model = pickModel(await llm.listModels().catch(() => []), settings.model);
+  const contextTokens = model?.loadedContext ?? DEFAULT_LOADED_CONTEXT;
+  const prompt = buildMemoryPrompt(c, character, path, contextTokens, settings.maxTokens);
+  const applied = summaryForPath(db, chat.id, path);
+  const book = character.characterBook as LoreBook | null;
+  return {
+    summary: applied
+      ? { content: applied.row.content, coveredMessages: storyMessages(path.slice(0, applied.index + 1)).length, createdAt: applied.row.createdAt.toISOString() }
+      : null,
+    summarizing: memory.isSummarizing(chat.id),
+    lore: { entries: book?.entries.filter((e) => e.enabled).length ?? 0, ...prompt.lore },
+    context: { tokens: contextTokens, promptTokens: prompt.estimatedTokens, droppedMessages: prompt.droppedMessages },
+  };
+}
+
 /** Resolves the model and builds the request. Throws a 503 when LM Studio cannot take it. */
 async function prepareGeneration(c: Context<AppEnv>, character: Character, history: Message[]) {
   const { db, llm } = c.var.deps;
@@ -58,14 +99,7 @@ async function prepareGeneration(c: Context<AppEnv>, character: Character, histo
   const model = pickModel(models, settings.model);
   if (!model) throw new ApiError(503, 'LLM_UNAVAILABLE', 'LM Studio has no chat model. Download or load one in LM Studio first.');
 
-  const prompt = buildPrompt({
-    character,
-    user: { name: currentUser(c).displayName },
-    // Failed replies are not part of the story.
-    history: history.filter((m) => m.status !== 'error' && m.content.trim()).map((m) => ({ role: m.role, content: m.content })),
-    contextTokens: model.loadedContext ?? DEFAULT_LOADED_CONTEXT,
-    replyTokens: settings.maxTokens + (settings.reasoning ? 1024 : 0),
-  });
+  const prompt = buildMemoryPrompt(c, character, history, model.loadedContext ?? DEFAULT_LOADED_CONTEXT, settings.maxTokens + (settings.reasoning ? 1024 : 0));
   return {
     model: model.key,
     messages: prompt.messages,
@@ -216,6 +250,8 @@ export const chatRoutes = new Hono<AppEnv>()
     if (target.role === 'assistant') {
       if (['pending', 'streaming'].includes(target.status)) throw busy();
       db.update(messages).set({ content, status: 'complete', error: null }).where(eq(messages.id, target.id)).run();
+      // A summary that included the old text may now be wrong; it is rebuilt when needed.
+      forgetSummariesCovering(db, chat.id, target.id);
       return c.json(chatDetail(c, chat.id));
     }
 
@@ -230,6 +266,36 @@ export const chatRoutes = new Hono<AppEnv>()
     });
     generations.enqueue({ chatId: chat.id, messageId: reply.id, params, characterName: character.name });
     return c.json(chatDetail(c, chat.id));
+  })
+
+  /** What the chat remembers: summary, lorebook hits for the next reply, context use. */
+  .get('/:id/memory', async (c) => c.json(await memoryInfo(c, c.req.param('id'))))
+
+  /** Fix the summary by hand; it is kept until a newer one replaces it. */
+  .put('/:id/memory', jsonBody(editSummaryRequest), async (c) => {
+    const { chat } = findOwnChat(c, c.req.param('id'));
+    const applied = summaryForPath(c.var.deps.db, chat.id, activePath(c, chat));
+    if (!applied) throw new ApiError(404, 'NOT_FOUND', 'This chat has no summary yet.');
+    c.var.deps.db.update(chatSummaries).set({ content: c.req.valid('json').content }).where(eq(chatSummaries.id, applied.row.id)).run();
+    return c.json(await memoryInfo(c, chat.id));
+  })
+
+  /** Summarise now instead of waiting until the context fills up. */
+  .post('/:id/memory/summarize', async (c) => {
+    const { chat } = findOwnChat(c, c.req.param('id'));
+    const { generations, memory } = c.var.deps;
+    if (generations.isBusy(chat.id) || memory.isSummarizing(chat.id)) throw busy();
+    const created = await memory.maybeSummarize(chat.id, { force: true });
+    if (!created) throw new ApiError(409, 'CONFLICT', 'There is nothing new to summarise yet, or LM Studio could not write it.');
+    return c.json(await memoryInfo(c, chat.id));
+  })
+
+  /** Forget the current summary; the story falls back to the previous one (or none). */
+  .delete('/:id/memory', async (c) => {
+    const { chat } = findOwnChat(c, c.req.param('id'));
+    const applied = summaryForPath(c.var.deps.db, chat.id, activePath(c, chat));
+    if (applied) c.var.deps.db.delete(chatSummaries).where(eq(chatSummaries.id, applied.row.id)).run();
+    return c.json(await memoryInfo(c, chat.id));
   })
 
   .post('/:id/stop', (c) => {

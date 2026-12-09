@@ -46,8 +46,11 @@ export class GenerationManager {
   private readonly llm: LlmClient;
   private readonly concurrency: number;
   private readonly flushMs: number;
+  private readonly onComplete: (chatId: string) => void;
 
-  constructor(opts: { db: Db; llm: LlmClient; concurrency: number; flushMs?: number }) {
+  /** `onComplete` runs after each finished reply, e.g. to update the chat's memory. */
+  constructor(opts: { db: Db; llm: LlmClient; concurrency: number; flushMs?: number; onComplete?: (chatId: string) => void }) {
+    this.onComplete = opts.onComplete ?? (() => {});
     this.db = opts.db;
     this.llm = opts.llm;
     this.concurrency = Math.max(1, opts.concurrency);
@@ -215,6 +218,7 @@ export class GenerationManager {
       this.emit(job, { type: 'done', message, moodPending: moodFor !== undefined });
     }
     if (moodFor) void this.readMood(job, moodFor);
+    if (status === 'complete') this.onComplete(job.chatId);
     else job.listeners.clear();
   }
 
