@@ -1,13 +1,14 @@
 import { assetUrl, matchesCharacter, type CharacterSummary, type ImportResult } from '@nightweaver/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { BookHeart, Check, CircleAlert, FileUp, Heart, Search, Upload } from 'lucide-react';
+import { BookHeart, Check, CircleAlert, ExternalLink, FileUp, Globe, Heart, Search, Upload } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sheet } from '../components/Sheet.tsx';
 import { Button, cx, EmptyState, Field, PageHeader } from '../components/ui.tsx';
 import { ApiError } from '../lib/api.ts';
 import { charactersQuery, importCard } from '../lib/queries.ts';
+import { downloadRealmCard, parseRealmLink, realmPageUrl, REALM_ORIGIN, RealmError } from '../lib/risurealm.ts';
 
 export function LibraryPage() {
   const { data: characters, isPending } = useQuery(charactersQuery);
@@ -143,7 +144,9 @@ function LibraryFilters(props: {
   );
 }
 
-type FileResult = { file: File; state: 'pending' | 'ok' | 'error'; result?: ImportResult; error?: string };
+type FileResult = { label: string; state: 'pending' | 'ok' | 'error'; result?: ImportResult; error?: string };
+/** One thing to import: a local file, or a RisuRealm card downloaded first. */
+type Job = { label: string; sourceUrl: string; file: () => Promise<File> };
 
 function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: () => void; initialFiles: File[] }) {
   const qc = useQueryClient();
@@ -153,29 +156,36 @@ function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: 
   const [sourceUrl, setSourceUrl] = useState('');
   const [results, setResults] = useState<FileResult[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<'file' | 'realm'>('file');
+  const [links, setLinks] = useState('');
+  const realmIds = useMemo(() => [...new Set(links.split(/\s+/).map(parseRealmLink).filter((x): x is string => x !== null))], [links]);
+  const badLinks = links.split(/\s+/).filter((l) => l && !parseRealmLink(l)).length;
 
   useEffect(() => {
     if (open) {
       setFiles(initialFiles);
       setResults(null);
       setSourceUrl('');
+      setLinks('');
+      setTab('file');
     }
   }, [open, initialFiles]);
 
-  async function run() {
+  async function run(jobs: Job[]) {
     setBusy(true);
-    const out: FileResult[] = files.map((file) => ({ file, state: 'pending' }));
+    const out: FileResult[] = jobs.map((j) => ({ label: j.label, state: 'pending' }));
     setResults([...out]);
-    for (const [i, file] of files.entries()) {
+    for (const [i, job] of jobs.entries()) {
       try {
-        out[i] = { file, state: 'ok', result: await importCard(file, files.length === 1 ? sourceUrl.trim() : '') };
+        out[i] = { label: job.label, state: 'ok', result: await importCard(await job.file(), job.sourceUrl) };
       } catch (e) {
-        out[i] = { file, state: 'error', error: e instanceof ApiError ? e.message : 'Import failed.' };
+        out[i] = { label: job.label, state: 'error', error: e instanceof ApiError || e instanceof RealmError ? e.message : 'Import failed.' };
       }
       setResults([...out]);
     }
     setBusy(false);
     qc.invalidateQueries({ queryKey: charactersQuery.queryKey });
+    qc.invalidateQueries({ queryKey: ['discover'] });
     // A single clean import goes straight to the new character.
     const only = out.length === 1 ? out[0] : null;
     if (only?.state === 'ok' && only.result && only.result.warnings.length === 0) {
@@ -188,40 +198,94 @@ function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: 
     <Sheet open={open} onClose={busy ? () => {} : onClose} title="Import characters">
       {!results ? (
         <div className="flex flex-col gap-4">
-          <button
-            type="button"
-            onClick={() => input.current?.click()}
-            className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-ink-600 px-4 py-8 text-center transition hover:border-moon/50 hover:bg-ink-850"
-          >
-            <FileUp className="size-7 text-moon" />
-            <span className="font-medium">{files.length ? `${files.length} file${files.length > 1 ? 's' : ''} selected` : 'Choose card files'}</span>
-            <span className="text-sm text-mist-500">{files.length ? files.map((f) => f.name).join(', ') : 'PNG or JSON · SillyTavern V1, V2 and V3'}</span>
-          </button>
-          <input
-            ref={input}
-            type="file"
-            accept=".png,.json,image/png,application/json"
-            multiple
-            hidden
-            onChange={(e) => {
-              setFiles(Array.from(e.target.files ?? []));
-              e.target.value = '';
-            }}
-          />
-          {files.length <= 1 && (
-            <Field
-              label="Source link (optional)"
-              type="url"
-              inputMode="url"
-              placeholder="https://character-tavern.com/…"
-              value={sourceUrl}
-              onChange={(e) => setSourceUrl(e.target.value)}
-              hint="Where you downloaded the card, so the creator stays credited."
-            />
+          <div role="tablist" className="grid grid-cols-2 gap-1 rounded-full border border-ink-700 bg-ink-900 p-1 text-sm">
+            {(['file', 'realm'] as const).map((t) => (
+              <button
+                key={t}
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => setTab(t)}
+                className={cx('flex h-9 items-center justify-center gap-2 rounded-full transition', tab === t ? 'bg-ink-700 font-medium text-mist-50' : 'text-mist-400 hover:text-mist-100')}
+              >
+                {t === 'file' ? <FileUp className="size-4" /> : <Globe className="size-4" />}
+                {t === 'file' ? 'Files' : 'RisuRealm'}
+              </button>
+            ))}
+          </div>
+          {tab === 'realm' ? (
+            <>
+              <a
+                href={REALM_ORIGIN}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between rounded-2xl border border-ink-700 bg-ink-850 px-4 py-3 text-sm transition hover:border-moon/50"
+              >
+                <span>
+                  <span className="block font-medium text-mist-50">Browse RisuRealm</span>
+                  <span className="text-mist-400">Find a character, then copy its page link.</span>
+                </span>
+                <ExternalLink className="size-4 shrink-0 text-moon" />
+              </a>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium text-mist-200">Character links</span>
+                <textarea
+                  value={links}
+                  onChange={(e) => setLinks(e.target.value)}
+                  rows={3}
+                  inputMode="url"
+                  placeholder="https://realm.risuai.net/character/…"
+                  className="resize-none rounded-2xl border border-ink-700 bg-ink-900 px-4 py-3 text-[16px] text-mist-50 placeholder:text-mist-500 focus:border-moon/60 focus:outline-none"
+                />
+                <span className="text-xs text-mist-500">
+                  {badLinks > 0 ? `${badLinks} link${badLinks > 1 ? 's are' : ' is'} not a RisuRealm character page. ` : ''}
+                  One per line. Cards download through RisuRealm's official API; the creator and link are kept.
+                </span>
+              </label>
+              <Button
+                disabled={!realmIds.length}
+                onClick={() => run(realmIds.map((id) => ({ label: realmPageUrl(id).replace('https://', ''), sourceUrl: realmPageUrl(id), file: () => downloadRealmCard(id) })))}
+              >
+                <Upload className="size-4" /> Import {realmIds.length > 1 ? `${realmIds.length} cards` : 'card'}
+              </Button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => input.current?.click()}
+                className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-ink-600 px-4 py-8 text-center transition hover:border-moon/50 hover:bg-ink-850"
+              >
+                <FileUp className="size-7 text-moon" />
+                <span className="font-medium">{files.length ? `${files.length} file${files.length > 1 ? 's' : ''} selected` : 'Choose card files'}</span>
+                <span className="text-sm text-mist-500">{files.length ? files.map((f) => f.name).join(', ') : 'PNG, JSON or CHARX · SillyTavern V1, V2 and V3'}</span>
+              </button>
+              <input
+                ref={input}
+                type="file"
+                accept=".png,.json,.charx,image/png,application/json"
+                multiple
+                hidden
+                onChange={(e) => {
+                  setFiles(Array.from(e.target.files ?? []));
+                  e.target.value = '';
+                }}
+              />
+              {files.length <= 1 && (
+                <Field
+                  label="Source link (optional)"
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://character-tavern.com/…"
+                  value={sourceUrl}
+                  onChange={(e) => setSourceUrl(e.target.value)}
+                  hint="Where you downloaded the card, so the creator stays credited."
+                />
+              )}
+              <Button disabled={!files.length} onClick={() => run(files.map((f) => ({ label: f.name, sourceUrl: files.length === 1 ? sourceUrl.trim() : '', file: async () => f })))}>
+                <Upload className="size-4" /> Import {files.length > 1 ? `${files.length} cards` : 'card'}
+              </Button>
+            </>
           )}
-          <Button disabled={!files.length} onClick={run}>
-            <Upload className="size-4" /> Import {files.length > 1 ? `${files.length} cards` : 'card'}
-          </Button>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -237,7 +301,7 @@ function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: 
                     <span className="size-5 shrink-0 animate-pulse rounded-full bg-ink-600" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{r.result?.character.name ?? r.file.name}</p>
+                    <p className="truncate text-sm font-medium">{r.result?.character.name ?? r.label}</p>
                     {r.error && <p className="text-sm text-danger">{r.error}</p>}
                   </div>
                   {r.result && (

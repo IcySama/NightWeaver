@@ -138,7 +138,8 @@ export function normalizeCard(json: unknown): NormalizedResult {
     card = fromV2V3Data(json.data);
     spec = 'v3';
     const assets = Array.isArray(json.data.assets) ? json.data.assets.filter(isObj) : [];
-    if (assets.some((a) => !str(a.uri).startsWith('ccdefault:')))
+    // The icon is the portrait, which is imported; anything else (expressions, backgrounds) is not yet.
+    if (assets.some((a) => !str(a.uri).startsWith('ccdefault:') && str(a.type) !== 'icon'))
       warnings.push('This card references extra assets (e.g. expressions or backgrounds) that are not imported yet.');
   } else if (json.spec === 'chara_card_v2' && isObj(json.data)) {
     card = fromV2V3Data(json.data);

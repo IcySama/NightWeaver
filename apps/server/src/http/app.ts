@@ -59,7 +59,8 @@ export function createApp(deps: Deps, options: AppOptions = {}) {
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
         fontSrc: ["'self'"],
-        connectSrc: ["'self'"],
+        // RisuRealm cards are downloaded by the browser through its documented API.
+        connectSrc: ["'self'", 'https://realm.risuai.net'],
         manifestSrc: ["'self'"],
         workerSrc: ["'self'"],
         objectSrc: ["'none'"],

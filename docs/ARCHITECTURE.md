@@ -93,6 +93,18 @@ Real cards live in `fixtures/private/` (gitignored — third-party content is ne
 - People sometimes download the portrait instead of the card. That gives a clear `NO_CARD_DATA` message. Later, offering "create a character from this image" would help.
 - Export writes both `chara` and `ccv3` chunks, as SillyTavern does, and merges over the original raw JSON so unknown fields survive.
 
+## Online card catalogs (checked 2026-12-09)
+
+Catalog integration is only built where the site officially permits it.
+
+| Site | Status | Why |
+|---|---|---|
+| Character Tavern | Files only | ToS §4–5: "No bots", automated access prohibited without permission. No public API. |
+| Pygmalion | Files only | ToS §3, §7: no automated access, scrapers or systematic retrieval without written permission. |
+| Chub | Files only (for now) | No documented public card API found; ToS could not be verified. Revisit if they publish one. |
+| CharaVault | Not used | Archive of re-hosted cards; robots.txt disallows `/api/` and `/cards/`. |
+| **RisuRealm** | **Integrated** | ToS Art. 8 allows access through its documented API. Docs recommend calling it from the browser with `cors=true`, so the user's browser downloads the card (`GET /api/v1/download/:format/:id`) and uploads it to NightWeaver; the server never contacts RisuRealm. No documented search endpoint, so browsing happens on RisuRealm itself (link out, paste the character link back). Many cards are CHARX-only, hence CHARX support. |
+
 ## Roadmap
 
 0. Foundation — monorepo, server skeleton, migrations, auth & invites, security baseline, design tokens, app shell. **Done (2026-12-09).**
