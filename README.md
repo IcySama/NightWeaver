@@ -51,3 +51,9 @@ Real third-party character cards for local testing go in `fixtures/private/`. Th
 ## Privacy
 
 Conversations are only visible to their owner in the app; admins cannot read them. Whoever runs the host machine can still read the database file in `NW_DATA_DIR`.
+
+## License
+
+NightWeaver is licensed under the [GNU Affero General Public License v3.0](LICENSE). If you run a modified version for others to use over a network, you must make your source code available to them.
+
+Character cards you import belong to their creators. NightWeaver keeps each card's creator attribution and never redistributes cards.
