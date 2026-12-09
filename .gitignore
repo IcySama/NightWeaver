@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+# Runtime data (database, uploaded assets)
+data/
+# Real third-party character cards: used for local tests only, never committed
+fixtures/private/
+.DS_Store

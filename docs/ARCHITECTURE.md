@@ -1,0 +1,101 @@
+# NightWeaver Architecture
+
+Status: approved direction, 2026-12-09. Living document — update when decisions change.
+
+## Product decisions
+
+| Topic | Decision |
+|---|---|
+| Users | Single user at first; multi-user design kept (accounts, invites, friends) so others can join later. |
+| Admin privacy | Admins cannot read other users' chats inside the app. The host operator can still read the SQLite file; the app says so plainly. |
+| Remote access | Future goal. Security is built for it from Phase 0. Never expose via router port-forwarding. |
+| HTTPS | Phases 0–5: plain HTTP on LAN. Phase 6: **Tailscale Serve** (real certificates, works on phones without installing a CA, gives remote access over an encrypted private network). Fallback for strictly offline setups: Caddy with its internal CA. The app runs behind a reverse proxy and switches to `Secure` cookies when served over HTTPS. |
+| LLM provider | LM Studio only, bound to localhost. NightWeaver is its only client. |
+
+## System shape
+
+```
+Phones / desktops (browser or PWA)
+        │  HTTP(S): REST + Server-Sent Events
+        ▼
+NightWeaver server (Node, one process)
+  ├─ auth & access control → API routes
+  ├─ prompt builder (card, persona, lore, memory, history → messages)
+  ├─ generation scheduler (priority queue, fairness, cancellation)
+  ├─ background workers (summaries, memory extraction, embeddings)
+  ├─ SQLite (WAL) + FTS5 + sqlite-vec
+  └─ asset store on disk (content-addressed originals + WebP thumbnails)
+        │  localhost only
+        ▼
+LM Studio — /v1 (OpenAI-compatible) for inference & embeddings,
+            /api/v1 (native) for model metadata only
+```
+
+- Generations run on the server, detached from the HTTP connection. Tokens are flushed to the DB every ~400 ms; clients reattach via SSE after a phone sleeps.
+- The prompt builder is a pure package with snapshot tests.
+
+## Stack
+
+TypeScript everywhere · npm workspaces · Hono on Node + Zod · React + Vite SPA · TanStack Router/Query · Zustand (UI state only) · Tailwind v4 + Radix primitives + Motion · SQLite via Drizzle · sharp · argon2id + server-side sessions · Vitest, a fake LM Studio server, Playwright.
+
+```
+apps/server     API, scheduler, workers, static hosting of the built web app
+apps/web        SPA / PWA
+packages/shared Zod schemas and API types
+packages/cards  character card parsing & export (V1/V2/V3, PNG, JSON, later CHARX)
+packages/prompt prompt assembly & token budgeting
+```
+
+## Security baseline (from Phase 0, because remote access is planned)
+
+- Invite-only registration; first-run admin setup; argon2id; httpOnly `SameSite=Lax` session cookies, revocable server-side.
+- Origin check on state-changing requests (CSRF); rate limiting on auth endpoints; security headers including a strict CSP.
+- Ownership enforced in the data-access layer, with integration tests that try cross-user reads. No admin route exposes chat content.
+- Uploaded cards are untrusted: size and decompression limits, strict parsing, sanitized Markdown only (no raw HTML from cards).
+- LM Studio never reachable from the network.
+
+## Data model (conceptual)
+
+- **Identity/social:** `users`, `sessions`, `invites`, `friendships`.
+- **Characters:** `characters` (normalized fields, owner, visibility, source/creator attribution, `raw_card_json` for lossless export), `character_assets`, `tags`, `character_tags`, `character_shares`, `swipes`, `bookmarks`.
+- **Roleplay:** `personas`, `lorebooks`, `lorebook_entries`, `chats` (`head_message_id`, settings), `messages` as a tree (`parent_id`, `active_child_id`; regenerations and edits are siblings), `generation_jobs`.
+- **Memory:** `chat_summaries`, `memories` (with embedding and importance), `relationships`.
+- **Config:** `model_profiles`, `app_settings`.
+
+## Memory layers (added in order)
+
+1. Recent messages verbatim. 2. Keyword lorebook entries (SillyTavern semantics). 3. Rolling summaries. 4. Extracted facts with embeddings (nomic via LM Studio). 5. Relationship state. Each layer has its own token budget.
+
+## LM Studio spike results (2026-12-09)
+
+Host model: `google/gemma-4-26b-a4b` (MLX 4-bit, max context 262k). Embeddings: `text-embedding-nomic-embed-text-v1.5` (2k context).
+
+| Test | Result | Consequence |
+|---|---|---|
+| Cold request | ~43 s (just-in-time model load) | UI shows "waking the model"; server can preload on startup; long first-token timeout. |
+| Default request | Reasoning is **on** by default; 197 of 199 tokens were reasoning, so no visible reply | Model profiles expose reasoning; default `reasoning_effort: "none"` for roleplay. If enabled, reasoning is stored separately and shown collapsed. |
+| 1 stream | ~46 tok/s, first token ~0.3–0.4 s | Fast enough for comfortable streaming. |
+| 2 parallel | ~34 tok/s each | Default concurrency **2**: one chat reply + one background job. |
+| 4 parallel | ~24 tok/s each (aggregate ~96) | Configurable for when more users join. |
+| Abort mid-stream | Stops cleanly; next request works immediately | Cancel / stop button maps directly to aborting the upstream request. |
+
+## Character card findings (real Character Tavern files, 2026-12-09)
+
+Real cards live in `fixtures/private/` (gitignored — third-party content is never committed). Synthetic fixtures in `packages/cards/test` reproduce their quirks.
+
+- V3 PNGs store V3 JSON under **both** `chara` and `ccv3` (the spec expects V2 in `chara`). The importer prefers `ccv3` and falls back to `chara`.
+- `personality`, `scenario` and `mes_example` are usually empty; everything lives in `description`. The prompt builder must not depend on those fields.
+- No card has a source URL; only `creator` is present. The import screen will offer an optional "source link" field, stored as attribution.
+- `creation_date` is in milliseconds, not seconds as the spec says. Dates are parsed leniently.
+- People sometimes download the portrait instead of the card. That gives a clear `NO_CARD_DATA` message. Later, offering "create a character from this image" would help.
+- Export writes both `chara` and `ccv3` chunks, as SillyTavern does, and merges over the original raw JSON so unknown fields survive.
+
+## Roadmap
+
+0. Foundation — monorepo, server skeleton, migrations, auth & invites, security baseline, design tokens, app shell.
+1. Core slice — LM Studio integration, card import, library, streaming persisted chat. **Milestone:** import a Character Tavern card on the phone and chat, surviving screen lock.
+2. Roleplay depth — regenerate/alternatives, edit, branching, personas, alternate greetings, macros, example dialogue, presets, token budgeting.
+3. Discovery — swipe deck, bookmarks, profiles, filters, search.
+4. Social — friends, visibility, shared library, friends feed.
+5. Memory — lorebooks, summaries, vector memories, relationships.
+6. Polish — PWA + Tailscale HTTPS, offline shell, backups/export, performance, accessibility, CHARX.
