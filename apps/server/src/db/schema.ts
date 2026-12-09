@@ -109,6 +109,9 @@ export const messages = sqliteTable(
     status: text('status', { enum: ['complete', 'pending', 'streaming', 'error', 'cancelled'] }).notNull().default('complete'),
     error: text('error'),
     model: text('model'),
+    /** How the character feels after this reply, e.g. 'flustered'. Filled by a small follow-up request. */
+    mood: text('mood'),
+    moodEmoji: text('mood_emoji'),
     createdAt: createdAt(),
   },
   (t) => [index('messages_chat_idx').on(t.chatId), index('messages_parent_idx').on(t.parentId)],

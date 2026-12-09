@@ -2,7 +2,7 @@ import { assetUrl, type ChatDetail, type ChatMessageDto } from '@nightweaver/sha
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { ArrowLeft, ArrowUp, RotateCcw, Square, Trash } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Avatar } from '../components/Avatar.tsx';
 import { RoleplayText } from '../components/RoleplayText.tsx';
@@ -70,7 +70,7 @@ export function ChatPage() {
             <Avatar hash={chat.character.avatar} name={chat.character.name} className="size-10" />
             <div className="min-w-0">
               <p className="truncate font-medium leading-tight">{chat.character.name}</p>
-              <EngineStatus generating={generating} live={live} />
+              <EngineStatus generating={generating} live={live} mood={latestMood(chat?.messages)} />
             </div>
           </Link>
         )}
@@ -119,7 +119,28 @@ export function ChatPage() {
   );
 }
 
-function EngineStatus({ generating, live }: { generating: boolean; live: LiveReply | null }) {
+type Mood = NonNullable<ChatMessageDto['mood']>;
+
+/** The mood after the character's most recent finished reply. */
+function latestMood(messages: ChatMessageDto[] | undefined): Mood | null {
+  const last = messages?.findLast((m) => m.role === 'assistant' && m.status === 'complete');
+  return last?.mood ?? null;
+}
+
+/** Loose families, so the header tints with the feeling without a fixed list of moods. Some models skip the emoji. */
+const MOOD_FAMILIES: [RegExp, string, string][] = [
+  [/angr|annoy|furious|irrit|frustrat|jealous|bitter|pout|grump|defian|hostil|indignan|outrag/, 'text-ember', '😤'],
+  [/sad|lonely|hurt|melanchol|gloom|tear|heartbro|guilt|regret|wistful/, 'text-sky-300', '😢'],
+  [/scared|afraid|fear|anxious|nervous|panic|uneasy|worried|tense|startl|shock/, 'text-amber-300', '😨'],
+  [/love|flirt|affection|tender|smitten|blush|fluster|shy|bashful|romantic|adoring|embarrass/, 'text-pink-300', '😳'],
+  [/happy|joy|cheer|excit|amused|playful|giddy|delight|content|proud|smug|mischiev|teas|confident|relieved/, 'text-moon', '😊'],
+];
+function moodLook(mood: Mood) {
+  const [, tone, emoji] = MOOD_FAMILIES.find(([re]) => re.test(mood.label)) ?? [null, 'text-violet-300', '✨'];
+  return { text: `${mood.emoji ?? emoji} ${mood.label}`, tone };
+}
+
+function EngineStatus({ generating, live, mood }: { generating: boolean; live: LiveReply | null; mood: Mood | null }) {
   const { data: status } = useQuery(llmStatusQuery);
   const [slow, setSlow] = useState(false);
   const waiting = live?.phase === 'waiting';
@@ -136,7 +157,21 @@ function EngineStatus({ generating, live }: { generating: boolean; live: LiveRep
   else if (live?.phase === 'queued') text = `waiting in line (${live.queuePosition})`;
   else if (waiting) [text, tone] = [slow ? 'waking up the model…' : 'thinking…', 'text-moon'];
   else if (generating) [text, tone] = ['typing…', 'text-moon'];
-  return <p className={cx('truncate text-xs', tone)}>{text}</p>;
+  else if (mood) ({ text, tone } = moodLook(mood));
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.p
+        key={text}
+        initial={{ opacity: 0, y: 3 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -3 }}
+        transition={{ duration: 0.18 }}
+        className={cx('truncate text-xs', tone)}
+      >
+        {text}
+      </motion.p>
+    </AnimatePresence>
+  );
 }
 
 function Message({ message: m, live, characterName, avatar }: { message: ChatMessageDto; live: LiveReply | null; characterName: string; avatar: string | null }) {

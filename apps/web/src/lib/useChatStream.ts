@@ -60,18 +60,26 @@ export function useChatStream(chatId: string, generating: boolean) {
           setLive((l) => (l ? { ...l, content: l.content + e.content, reasoning: l.reasoning + e.reasoning } : l));
           break;
         case 'done':
-          close();
+          // The mood follows on this stream a little later; keep listening for it.
+          if (!e.moodPending) close();
           finish(e.message);
+          break;
+        case 'mood':
+          close();
+          qc.setQueryData<ChatDetail>(chatQuery(chatId).queryKey, (old) =>
+            old ? { ...old, messages: old.messages.map((m) => (m.id === e.messageId ? { ...m, mood: e.mood } : m)) } : old,
+          );
           break;
       }
     };
     // EventSource retries by itself; nothing else to do on error.
   }, [chatId, close, finish, qc]);
 
+  // Connect when a reply starts. Not closed when it ends: the mood may still be on its way.
   useEffect(() => {
     if (generating) connect();
-    return close;
-  }, [generating, connect, close]);
+  }, [generating, connect]);
+  useEffect(() => close, [chatId, close]);
 
   // Phones suspend connections in the background; resync when the page is visible again.
   useEffect(() => {

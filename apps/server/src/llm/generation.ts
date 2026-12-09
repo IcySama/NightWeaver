@@ -4,6 +4,10 @@ import type { Db } from '../db/index.ts';
 import { chats, messages } from '../db/schema.ts';
 import { toMessageDto } from '../http/dto.ts';
 import { LlmError, type LlmClient, type StreamParams } from './lmstudio.ts';
+import { buildMoodPrompt, parseMood, type Mood } from './mood.ts';
+
+/** The mood is a nice-to-have; give up rather than keep an LM Studio slot busy. */
+const MOOD_TIMEOUT_MS = 45_000;
 
 type Listener = (e: GenerationEvent) => void;
 
@@ -11,6 +15,7 @@ interface Job {
   chatId: string;
   messageId: string;
   params: Omit<StreamParams, 'signal'>;
+  characterName?: string;
   phase: GenerationPhase;
   content: string;
   reasoning: string;
@@ -24,6 +29,8 @@ export interface GenerationRequest {
   /** The assistant message (status 'pending') that will receive the reply. */
   messageId: string;
   params: Omit<StreamParams, 'signal'>;
+  /** When set, the character's mood is read after the reply finishes. */
+  characterName?: string;
 }
 
 /**
@@ -154,6 +161,39 @@ export class GenerationManager {
     }
   }
 
+  /**
+   * Asks the model, in a tiny separate request, how the character feels now. It runs after
+   * 'done', so the chat is free again at once; listeners that stayed get a 'mood' event.
+   * Any failure just means no mood.
+   */
+  private async readMood(job: Job, characterName: string) {
+    const mood = await this.askMood(job, characterName);
+    if (mood) this.db.update(messages).set({ mood: mood.label, moodEmoji: mood.emoji }).where(eq(messages.id, job.messageId)).run();
+    this.emit(job, { type: 'mood', messageId: job.messageId, mood });
+    job.listeners.clear();
+  }
+
+  private async askMood(job: Job, characterName: string): Promise<Mood | null> {
+    const signal = AbortSignal.timeout(MOOD_TIMEOUT_MS);
+    let raw = '';
+    try {
+      for await (const ev of this.llm.streamChat({
+        model: job.params.model,
+        messages: buildMoodPrompt(characterName, job.params.messages, job.content),
+        temperature: 0.3,
+        topP: 0.9,
+        maxTokens: 16,
+        reasoning: false,
+        signal,
+      })) {
+        if (ev.type === 'delta') raw += ev.content;
+      }
+    } catch {
+      return null;
+    }
+    return signal.aborted ? null : parseMood(raw);
+  }
+
   private flush(job: Job) {
     if (!job.dirty) return;
     job.dirty = false;
@@ -169,11 +209,13 @@ export class GenerationManager {
       .get();
     this.db.update(chats).set({ updatedAt: new Date() }).where(eq(chats.id, job.chatId)).run();
     this.jobs.delete(job.chatId);
+    const moodFor = status === 'complete' && row ? job.characterName : undefined;
     if (row) {
       const message: ChatMessageDto = toMessageDto(row);
-      this.emit(job, { type: 'done', message });
+      this.emit(job, { type: 'done', message, moodPending: moodFor !== undefined });
     }
-    job.listeners.clear();
+    if (moodFor) void this.readMood(job, moodFor);
+    else job.listeners.clear();
   }
 
   private emit(job: Job, e: GenerationEvent) {

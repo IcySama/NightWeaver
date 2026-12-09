@@ -146,7 +146,7 @@ export const chatRoutes = new Hono<AppEnv>()
       tx.update(chats).set({ headMessageId: reply.id, updatedAt: new Date() }).where(eq(chats.id, chat.id)).run();
       return { userMessage, reply };
     });
-    generations.enqueue({ chatId: chat.id, messageId: reply.id, params });
+    generations.enqueue({ chatId: chat.id, messageId: reply.id, params, characterName: character.name });
     return c.json({ userMessage: toMessageDto(userMessage), reply: toMessageDto(reply) }, 201);
   })
 
@@ -160,8 +160,8 @@ export const chatRoutes = new Hono<AppEnv>()
     if (!last || last.role !== 'assistant' || !['error', 'cancelled'].includes(last.status) || path.length < 2)
       throw new ApiError(409, 'CONFLICT', 'There is no failed reply to retry.');
     const params = await prepareGeneration(c, character, path.slice(0, -1));
-    const reply = db.update(messages).set({ content: '', reasoning: '', status: 'pending', error: null }).where(eq(messages.id, last.id)).returning().get();
-    generations.enqueue({ chatId: chat.id, messageId: last.id, params });
+    const reply = db.update(messages).set({ content: '', reasoning: '', status: 'pending', error: null, mood: null, moodEmoji: null }).where(eq(messages.id, last.id)).returning().get();
+    generations.enqueue({ chatId: chat.id, messageId: last.id, params, characterName: character.name });
     return c.json({ reply: toMessageDto(reply!) });
   })
 
@@ -196,7 +196,7 @@ export const chatRoutes = new Hono<AppEnv>()
           wake = null;
           for (const e of pending.splice(0)) {
             await stream.writeSSE({ data: JSON.stringify(e) });
-            if (e.type === 'done') return;
+            if ((e.type === 'done' && !e.moodPending) || e.type === 'mood') return;
           }
         }
       } finally {

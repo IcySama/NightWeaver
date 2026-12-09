@@ -10,6 +10,8 @@ export interface ChatMessageDto {
   reasoning: string;
   status: MessageStatus;
   error: string | null;
+  /** The character's mood after this reply (assistant messages only). */
+  mood: { label: string; emoji: string | null } | null;
   createdAt: string;
 }
 
@@ -48,7 +50,9 @@ export type GenerationEvent =
   | { type: 'snapshot'; messageId: string; phase: GenerationPhase; content: string; reasoning: string; queuePosition: number }
   | { type: 'phase'; messageId: string; phase: GenerationPhase; queuePosition: number }
   | { type: 'delta'; messageId: string; content: string; reasoning: string }
-  | { type: 'done'; message: ChatMessageDto };
+  /** moodPending: a 'mood' event follows on this stream once the character's mood is read. */
+  | { type: 'done'; message: ChatMessageDto; moodPending: boolean }
+  | { type: 'mood'; messageId: string; mood: ChatMessageDto['mood'] };
 
 /** queued: waiting for a free slot · waiting: sent, no tokens yet (model may be loading) · streaming: tokens arriving. */
 export type GenerationPhase = 'queued' | 'waiting' | 'streaming';
