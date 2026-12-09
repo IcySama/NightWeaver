@@ -1,13 +1,13 @@
 import { assetUrl } from '@nightweaver/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { ArrowLeft, ExternalLink, MessageCircle, Trash } from 'lucide-react';
+import { Link, useCanGoBack, useNavigate, useParams, useRouter } from '@tanstack/react-router';
+import { ArrowLeft, ExternalLink, Heart, MessageCircle, Trash, Users } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState, type ReactNode } from 'react';
 import { RoleplayText } from '../components/RoleplayText.tsx';
 import { Alert, Button, cx } from '../components/ui.tsx';
 import { meQuery } from '../lib/auth.ts';
-import { characterQuery, chatsQuery, useDeleteCharacter, useStartChat } from '../lib/queries.ts';
+import { characterQuery, chatsQuery, useDeleteCharacter, useSetSaved, useSetShared, useStartChat } from '../lib/queries.ts';
 
 export function CharacterPage() {
   const { characterId } = useParams({ strict: false }) as { characterId: string };
@@ -16,6 +16,10 @@ export function CharacterPage() {
   const { data: me } = useQuery(meQuery);
   const startChat = useStartChat();
   const del = useDeleteCharacter();
+  const save = useSetSaved();
+  const share = useSetShared();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
   const navigate = useNavigate();
   const [greeting, setGreeting] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -52,13 +56,37 @@ export function CharacterPage() {
           </>
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-ink-950 via-ink-950/40 to-ink-950/10" />
-        <Link to="/library" aria-label="Back to library" className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-ink-950/60 backdrop-blur">
+        {/* Back to wherever you came from (Discover, library, a chat); the library otherwise. */}
+        <Link
+          to="/library"
+          onClick={(e) => {
+            if (!canGoBack) return;
+            e.preventDefault();
+            router.history.back();
+          }}
+          aria-label="Back"
+          className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-ink-950/60 backdrop-blur"
+        >
           <ArrowLeft className="size-5" />
         </Link>
+        <button
+          onClick={() => save.mutate({ id: c.id, saved: !c.saved })}
+          disabled={save.isPending}
+          aria-label={c.saved ? 'Remove from saved' : 'Save'}
+          aria-pressed={c.saved}
+          className={cx('absolute right-4 top-[max(1rem,env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-ink-950/60 backdrop-blur transition active:scale-90', c.saved ? 'text-ember' : 'text-mist-200 hover:text-ember')}
+        >
+          <Heart className={cx('size-5', c.saved && 'fill-current')} />
+        </button>
         <div className="absolute inset-x-0 bottom-0 mx-auto max-w-3xl px-5 pb-6 lg:px-10">
           <h1 className="font-display text-[clamp(2.25rem,1.6rem+3vw,3.5rem)] font-medium leading-none tracking-tight">{c.name}</h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-mist-400">
             {c.creator && <span>by {c.creator}</span>}
+            {c.sharedBy && (
+              <span className="inline-flex items-center gap-1 text-mist-300">
+                <Users className="size-3.5" /> shared by {c.sharedBy}
+              </span>
+            )}
             {c.sourceUrl && (
               <a href={c.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-mist-200 hover:text-moon">
                 Source <ExternalLink className="size-3.5" />
@@ -114,28 +142,57 @@ export function CharacterPage() {
         {c.scenario && <Collapsible title="Scenario">{fill(c.scenario)}</Collapsible>}
         {c.creatorNotes && <Collapsible title="Creator's notes">{fill(c.creatorNotes)}</Collapsible>}
 
-        <div className="flex flex-col items-start gap-2 border-t border-ink-800 pt-6">
-          {!confirmDelete ? (
-            <Button variant="danger" className="h-10 px-3" onClick={() => setConfirmDelete(true)}>
-              <Trash className="size-4" /> Delete character
-            </Button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm text-mist-400">Delete {c.name} and all chats with them?</span>
-              <Button
-                variant="danger"
-                className="h-10 px-3"
-                loading={del.isPending}
-                onClick={() => del.mutate(c.id, { onSuccess: () => navigate({ to: '/library' }) })}
-              >
-                Delete
+        {c.mine && (me?.role === 'admin' || c.shared) && (
+          <Section title="Who can see this">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={c.shared}
+              disabled={share.isPending || (!c.shared && me?.role !== 'admin')}
+              onClick={() => share.mutate({ id: c.id, shared: !c.shared })}
+              className="flex w-full items-center gap-3 rounded-2xl border border-ink-800 bg-ink-900/70 p-4 text-left transition hover:border-ink-600 disabled:opacity-60"
+            >
+              <Users className={cx('size-5 shrink-0', c.shared ? 'text-moon' : 'text-mist-500')} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-mist-50">Share with everyone</span>
+                <span className="block text-sm text-mist-400">
+                  {c.shared ? "In everyone's Discover deck. Their chats stay private to them." : 'Only you can see this character.'}
+                </span>
+              </span>
+              <span className={cx('relative h-7 w-12 shrink-0 rounded-full transition', c.shared ? 'bg-thread' : 'bg-ink-700')}>
+                <span className={cx('absolute top-1 size-5 rounded-full bg-mist-50 shadow transition-all', c.shared ? 'left-6' : 'left-1')} />
+              </span>
+            </button>
+            {share.error && <div className="mt-2"><Alert>{share.error.message}</Alert></div>}
+          </Section>
+        )}
+
+        {c.mine && (
+          <div className="flex flex-col items-start gap-2 border-t border-ink-800 pt-6">
+            {!confirmDelete ? (
+              <Button variant="danger" className="h-10 px-3" onClick={() => setConfirmDelete(true)}>
+                <Trash className="size-4" /> Delete character
               </Button>
-              <Button variant="quiet" className="h-10 px-3" onClick={() => setConfirmDelete(false)}>
-                Cancel
-              </Button>
-            </div>
-          )}
-        </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-mist-400">
+                  Delete {c.name} and all chats with them{c.shared ? ', including other people’s chats' : ''}?
+                </span>
+                <Button
+                  variant="danger"
+                  className="h-10 px-3"
+                  loading={del.isPending}
+                  onClick={() => del.mutate(c.id, { onSuccess: () => navigate({ to: '/library' }) })}
+                >
+                  Delete
+                </Button>
+                <Button variant="quiet" className="h-10 px-3" onClick={() => setConfirmDelete(false)}>
+                  Cancel
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Primary action, always within thumb reach */}

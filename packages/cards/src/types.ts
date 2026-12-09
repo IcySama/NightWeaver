@@ -63,7 +63,7 @@ export interface ImportedCard {
   /** The original card JSON, kept for lossless re-export. */
   raw: unknown;
   /** Portrait image with card metadata stripped; null for JSON cards. */
-  portrait: { bytes: Buffer; mimeType: 'image/png' } | null;
+  portrait: { bytes: Buffer; mimeType: string } | null;
   /** Non-fatal oddities found while importing, safe to show to the user. */
   warnings: string[];
 }

@@ -1,4 +1,4 @@
-import type { CharacterDetail, CharacterSummary, ChatDetail, ChatSummary, ImportResult, LlmSettings, LlmStatus } from '@nightweaver/shared';
+import type { CharacterDetail, CharacterSummary, ChatDetail, ChatSummary, DiscoverResponse, ImportResult, LlmSettings, LlmStatus, ReactionKind } from '@nightweaver/shared';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './api.ts';
 
@@ -9,6 +9,47 @@ export const charactersQuery = queryOptions({
 
 export const characterQuery = (id: string) =>
   queryOptions({ queryKey: ['characters', id], queryFn: () => api<{ character: CharacterDetail }>(`/characters/${id}`).then((r) => r.character) });
+
+export const discoverQuery = (q: string, tags: string[]) =>
+  queryOptions({
+    queryKey: ['discover', q, [...tags].sort()],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (q.trim()) params.set('q', q.trim());
+      if (tags.length) params.set('tags', tags.join(','));
+      const qs = params.toString();
+      return api<DiscoverResponse>(`/discover${qs ? `?${qs}` : ''}`);
+    },
+    placeholderData: (prev) => prev,
+  });
+
+/** Saves, passes or (kind = null) clears the reaction to a character. */
+export const setReaction = (characterId: string, kind: ReactionKind | null) =>
+  kind ? api<void>(`/characters/${characterId}/reaction`, { method: 'PUT', body: { kind } }) : api<void>(`/characters/${characterId}/reaction`, { method: 'DELETE' });
+
+export function useSetSaved() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, saved }: { id: string; saved: boolean }) => setReaction(id, saved ? 'like' : null),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['characters'] });
+      qc.invalidateQueries({ queryKey: ['discover'] });
+    },
+  });
+}
+
+export function useSetShared() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, shared }: { id: string; shared: boolean }) =>
+      api<{ character: CharacterDetail }>(`/characters/${id}/visibility`, { method: 'PATCH', body: { visibility: shared ? 'public' : 'private' } }),
+    onSuccess: ({ character }) => {
+      qc.setQueryData(characterQuery(character.id).queryKey, character);
+      qc.invalidateQueries({ queryKey: ['characters'] });
+      qc.invalidateQueries({ queryKey: ['discover'] });
+    },
+  });
+}
 
 export const chatsQuery = queryOptions({
   queryKey: ['chats'],
@@ -24,10 +65,11 @@ export const llmStatusQuery = queryOptions({
 });
 
 /** Uploads one card file. JSON helper can't send FormData, so this is separate. */
-export async function importCard(file: File, sourceUrl: string): Promise<ImportResult> {
+export async function importCard(file: File, sourceUrl: string, shareWithEveryone = false): Promise<ImportResult> {
   const form = new FormData();
   form.append('file', file);
   if (sourceUrl) form.append('sourceUrl', sourceUrl);
+  if (shareWithEveryone) form.append('shareWithEveryone', 'true');
   let res: Response;
   try {
     res = await fetch('/api/characters/import', { method: 'POST', body: form, credentials: 'same-origin' });

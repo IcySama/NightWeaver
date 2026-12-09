@@ -1,3 +1,4 @@
+import { listZip, readZipEntry } from './zip.ts';
 import { CardImportError } from './errors.ts';
 import { normalizeCard } from './normalize.ts';
 import { isPng, readPngTextChunks, writePngTextChunks } from './png.ts';
@@ -19,8 +20,7 @@ export function parseCardFile(bytes: Uint8Array): ImportedCard {
 
   if (isPng(bytes)) return parsePngCard(bytes);
 
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b)
-    throw new CardImportError('UNSUPPORTED_FORMAT', 'CHARX (.charx) cards are not supported yet. Export the card as PNG or JSON instead.');
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return parseCharxCard(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
 
   const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8').replace(/^﻿/, '');
   if (!text.trimStart().startsWith('{'))
@@ -28,6 +28,33 @@ export function parseCardFile(bytes: Uint8Array): ImportedCard {
   const json = parseJson(text);
   const { card, spec, warnings } = normalizeCard(json);
   return { card, spec, raw: json, portrait: null, warnings };
+}
+
+const MAX_CHARX_JSON_BYTES = 8 * 1024 * 1024;
+const MAX_CHARX_IMAGE_BYTES = 20 * 1024 * 1024;
+const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif' };
+
+/** CHARX: a ZIP holding card.json (V3) and its assets; the main icon becomes the portrait. */
+function parseCharxCard(buf: Buffer): ImportedCard {
+  const entries = listZip(buf);
+  const cardEntry = entries.find((e) => e.name === 'card.json');
+  if (!cardEntry) throw new CardImportError('NO_CARD_DATA', 'This CHARX file has no card.json inside.');
+  const json = parseJson(readZipEntry(buf, cardEntry, MAX_CHARX_JSON_BYTES).toString('utf8').replace(/^\uFEFF/, ''));
+  const { card, spec, warnings } = normalizeCard(json);
+
+  // The portrait is the icon asset named "main" (or the first icon), stored inside the archive.
+  type Asset = { type?: unknown; uri?: unknown; name?: unknown };
+  const assets: Asset[] = Array.isArray((json as { data?: { assets?: unknown } }).data?.assets) ? ((json as { data: { assets: Asset[] } }).data.assets) : [];
+  const icons = assets.filter((a) => a && a.type === 'icon' && typeof a.uri === 'string');
+  const icon = icons.find((a) => a.name === 'main') ?? icons[0];
+  let portrait: ImportedCard['portrait'] = null;
+  const path = typeof icon?.uri === 'string' ? icon.uri.replace(/^(embeded|embedded):\/\//, '') : null;
+  const imageEntry = path ? entries.find((e) => e.name === path) : undefined;
+  if (imageEntry) {
+    const ext = imageEntry.name.split('.').pop()?.toLowerCase() ?? '';
+    if (IMAGE_TYPES[ext]) portrait = { bytes: readZipEntry(buf, imageEntry, MAX_CHARX_IMAGE_BYTES), mimeType: IMAGE_TYPES[ext] };
+  }
+  return { card, spec, raw: json, portrait, warnings };
 }
 
 function parsePngCard(bytes: Uint8Array): ImportedCard {

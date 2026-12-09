@@ -70,7 +70,8 @@ describe('JSON cards', () => {
     expectCode(() => parseCardFile(Buffer.from('{not json')), 'INVALID_JSON');
     expectCode(() => parseCardFile(json({ hello: 'world' })), 'UNSUPPORTED_FORMAT');
     expectCode(() => parseCardFile(Buffer.from('plain text')), 'NOT_A_CARD');
-    expectCode(() => parseCardFile(Buffer.from('PK\x03\x04zip')), 'UNSUPPORTED_FORMAT');
+    // Looks like a ZIP (CHARX) but is not a valid archive.
+    expectCode(() => parseCardFile(Buffer.from('PK\x03\x04zip')), 'CORRUPT_FILE');
     expectCode(() => parseCardFile(new Uint8Array(21 * 1024 * 1024)), 'TOO_LARGE');
   });
 });
