@@ -223,6 +223,8 @@ function EngineStatus({ generating, live, mood }: { generating: boolean; live: L
   else if (generating) [text, tone] = ['typing…', 'text-moon'];
   else if (mood) ({ text, tone } = moodLook(mood));
   return (
+    // A status region that stays mounted, so screen readers hear "thinking…", "typing…" and the new mood.
+    <div role="status" className="min-w-0">
     <AnimatePresence mode="wait" initial={false}>
       <motion.p
         key={text}
@@ -235,6 +237,7 @@ function EngineStatus({ generating, live, mood }: { generating: boolean; live: L
         {text}
       </motion.p>
     </AnimatePresence>
+    </div>
   );
 }
 
@@ -265,6 +268,7 @@ function Composer({ generating, sending, onSend, onStop, placeholder }: { genera
           ref={area}
           rows={1}
           value={text}
+          aria-label="Your message"
           placeholder={placeholder}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {

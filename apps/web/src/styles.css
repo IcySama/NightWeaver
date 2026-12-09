@@ -26,7 +26,7 @@
   --color-mist-50: #f7f3ee;
   --color-mist-200: #d9d2e3;
   --color-mist-400: #a59db4;
-  --color-mist-500: #7d768c;
+  --color-mist-500: #88819a; /* ≥ 4.5:1 on every panel colour (WCAG AA) */
 
   /* The "thread": moonlight → ember rose → violet. */
   --color-moon: #f2c98b;

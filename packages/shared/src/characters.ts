@@ -47,8 +47,7 @@ export const sourceUrlSchema = z
   .refine((v) => v === '' || /^https?:\/\/[^\s]+$/i.test(v), 'Enter a full link starting with https://')
   .default('');
 
-export type AssetVariant = 'thumb' | 'card' | 'original';
-export const assetUrl = (hash: string, variant: AssetVariant = 'card') => `/api/assets/${hash}/${variant}`;
+export { assetUrl, matchesCharacter, type AssetVariant } from './helpers.ts';
 
 /** Only an admin can share with everyone; friend sharing comes with the social features. */
 export const visibilityRequest = z.object({ visibility: z.enum(['private', 'public']) });
@@ -70,21 +69,4 @@ export interface DiscoverResponse {
   passed: number;
   /** Everything visible to the user, swiped or not. */
   total: number;
-}
-
-const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
-
-/**
- * Search and tag filter shared by the deck (server) and the library (client): every search word
- * must appear in the name, creator, tags or tagline; with tags chosen, the character needs any one.
- */
-export function matchesCharacter(c: Pick<CharacterSummary, 'name' | 'creator' | 'tags' | 'tagline'>, query: string, tags: string[] = []): boolean {
-  if (tags.length) {
-    const own = new Set(c.tags.map(fold));
-    if (!tags.some((t) => own.has(fold(t)))) return false;
-  }
-  const words = fold(query).split(/\s+/).filter(Boolean);
-  if (!words.length) return true;
-  const hay = fold([c.name, c.creator, c.tags.join(' '), c.tagline].join(' '));
-  return words.every((w) => hay.includes(w));
 }

@@ -100,7 +100,11 @@ export function DiscoverPage() {
   // Keyboard: ← pass, → save, Enter chat, Backspace undo.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // Keys aimed at a control (typing, or Enter/Space on a focused button or link) are not shortcuts.
+      const t = e.target as HTMLElement | null;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (t?.closest('input, textarea, select, [role="dialog"], [contenteditable="true"]')) return;
+      if (e.key === 'Enter' && t?.closest('button, a')) return;
       if (e.key === 'ArrowLeft') fling('pass');
       else if (e.key === 'ArrowRight') fling('like');
       else if (e.key === 'Enter' && top) chat(top);
