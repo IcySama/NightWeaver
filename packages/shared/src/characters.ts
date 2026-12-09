@@ -11,6 +11,10 @@ export interface CharacterSummary {
   tagline: string;
   /** Saved (bookmarked) by the current user. */
   saved: boolean;
+  /** The current user owns it (can delete it and change who sees it). */
+  mine: boolean;
+  /** Shared with everyone on this server: it appears in every user's Discover deck. */
+  shared: boolean;
   createdAt: string;
 }
 
@@ -27,6 +31,8 @@ export interface CharacterDetail extends CharacterSummary {
   sourceUrl: string;
   sourceSpec: 'v1' | 'v2' | 'v3';
   hasLorebook: boolean;
+  /** Display name of the owner when it is someone else's shared character. */
+  sharedBy: string | null;
 }
 
 export interface ImportResult {
@@ -43,6 +49,9 @@ export const sourceUrlSchema = z
 
 export type AssetVariant = 'thumb' | 'card' | 'original';
 export const assetUrl = (hash: string, variant: AssetVariant = 'card') => `/api/assets/${hash}/${variant}`;
+
+/** Only an admin can share with everyone; friend sharing comes with the social features. */
+export const visibilityRequest = z.object({ visibility: z.enum(['private', 'public']) });
 
 export type ReactionKind = 'like' | 'pass';
 export const reactionRequest = z.object({ kind: z.enum(['like', 'pass']) });

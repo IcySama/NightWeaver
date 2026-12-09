@@ -38,6 +38,19 @@ export function useSetSaved() {
   });
 }
 
+export function useSetShared() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, shared }: { id: string; shared: boolean }) =>
+      api<{ character: CharacterDetail }>(`/characters/${id}/visibility`, { method: 'PATCH', body: { visibility: shared ? 'public' : 'private' } }),
+    onSuccess: ({ character }) => {
+      qc.setQueryData(characterQuery(character.id).queryKey, character);
+      qc.invalidateQueries({ queryKey: ['characters'] });
+      qc.invalidateQueries({ queryKey: ['discover'] });
+    },
+  });
+}
+
 export const chatsQuery = queryOptions({
   queryKey: ['chats'],
   queryFn: () => api<{ chats: ChatSummary[] }>('/chats').then((r) => r.chats),
@@ -52,10 +65,11 @@ export const llmStatusQuery = queryOptions({
 });
 
 /** Uploads one card file. JSON helper can't send FormData, so this is separate. */
-export async function importCard(file: File, sourceUrl: string): Promise<ImportResult> {
+export async function importCard(file: File, sourceUrl: string, shareWithEveryone = false): Promise<ImportResult> {
   const form = new FormData();
   form.append('file', file);
   if (sourceUrl) form.append('sourceUrl', sourceUrl);
+  if (shareWithEveryone) form.append('shareWithEveryone', 'true');
   let res: Response;
   try {
     res = await fetch('/api/characters/import', { method: 'POST', body: form, credentials: 'same-origin' });

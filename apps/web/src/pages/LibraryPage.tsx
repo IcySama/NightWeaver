@@ -1,12 +1,13 @@
 import { assetUrl, matchesCharacter, type CharacterSummary, type ImportResult } from '@nightweaver/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { BookHeart, Check, CircleAlert, ExternalLink, FileUp, Globe, Heart, Search, Upload } from 'lucide-react';
+import { BookHeart, Check, CircleAlert, ExternalLink, FileUp, Globe, Heart, Search, Upload, Users } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sheet } from '../components/Sheet.tsx';
 import { Button, cx, EmptyState, Field, PageHeader } from '../components/ui.tsx';
 import { ApiError } from '../lib/api.ts';
+import { meQuery } from '../lib/auth.ts';
 import { charactersQuery, importCard } from '../lib/queries.ts';
 import { downloadRealmCard, parseRealmLink, realmPageUrl, REALM_ORIGIN, RealmError } from '../lib/risurealm.ts';
 
@@ -58,11 +59,18 @@ export function LibraryPage() {
               ) : (
                 <div className="absolute inset-0 grid place-items-center font-display text-5xl text-ink-600">{c.name.slice(0, 1)}</div>
               )}
-              {c.saved && (
-                <span aria-label="Saved" className="absolute right-2.5 top-2.5 grid size-7 place-items-center rounded-full bg-ink-950/70 text-ember backdrop-blur">
-                  <Heart className="size-3.5 fill-current" />
-                </span>
-              )}
+              <span className="absolute right-2.5 top-2.5 flex gap-1.5">
+                {c.shared && (
+                  <span aria-label={c.mine ? 'Shared with everyone' : 'Shared with you'} title={c.mine ? 'Shared with everyone' : 'Shared with you'} className="grid size-7 place-items-center rounded-full bg-ink-950/70 text-moon backdrop-blur">
+                    <Users className="size-3.5" />
+                  </span>
+                )}
+                {c.saved && (
+                  <span aria-label="Saved" className="grid size-7 place-items-center rounded-full bg-ink-950/70 text-ember backdrop-blur">
+                    <Heart className="size-3.5 fill-current" />
+                  </span>
+                )}
+              </span>
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink-950 via-ink-950/70 to-transparent p-3 pt-12">
                 <p className="truncate font-display text-lg leading-tight">{c.name}</p>
                 {c.creator && <p className="truncate text-xs text-mist-400">by {c.creator}</p>}
@@ -157,6 +165,44 @@ function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: 
   const [results, setResults] = useState<FileResult[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<'file' | 'realm'>('file');
+  const { data: me } = useQuery(meQuery);
+  const isAdmin = me?.role === 'admin';
+  // The admin usually imports for everyone; the choice is remembered on this device.
+  const [shareAll, setShareAll] = useState(() => {
+    try {
+      return localStorage.getItem('nw.import.shareWithEveryone') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const toggleShareAll = () => {
+    setShareAll((v) => {
+      try {
+        localStorage.setItem('nw.import.shareWithEveryone', String(!v));
+      } catch {
+        /* storage unavailable: keep it for this visit */
+      }
+      return !v;
+    });
+  };
+  const shareToggle = isAdmin && (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={shareAll}
+      onClick={toggleShareAll}
+      className="flex items-center gap-3 rounded-2xl border border-ink-700 bg-ink-850 px-4 py-3 text-left text-sm transition hover:border-ink-600"
+    >
+      <Users className={cx('size-4 shrink-0', shareAll ? 'text-moon' : 'text-mist-500')} />
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium text-mist-50">Share with everyone</span>
+        <span className="text-mist-400">{shareAll ? "Goes into everyone's Discover deck." : 'Only you will see it.'}</span>
+      </span>
+      <span className={cx('relative h-6 w-10 shrink-0 rounded-full transition', shareAll ? 'bg-thread' : 'bg-ink-700')}>
+        <span className={cx('absolute top-0.5 size-5 rounded-full bg-mist-50 shadow transition-all', shareAll ? 'left-[18px]' : 'left-0.5')} />
+      </span>
+    </button>
+  );
   const [links, setLinks] = useState('');
   const realmIds = useMemo(() => [...new Set(links.split(/\s+/).map(parseRealmLink).filter((x): x is string => x !== null))], [links]);
   const badLinks = links.split(/\s+/).filter((l) => l && !parseRealmLink(l)).length;
@@ -177,7 +223,7 @@ function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: 
     setResults([...out]);
     for (const [i, job] of jobs.entries()) {
       try {
-        out[i] = { label: job.label, state: 'ok', result: await importCard(await job.file(), job.sourceUrl) };
+        out[i] = { label: job.label, state: 'ok', result: await importCard(await job.file(), job.sourceUrl, isAdmin && shareAll) };
       } catch (e) {
         out[i] = { label: job.label, state: 'error', error: e instanceof ApiError || e instanceof RealmError ? e.message : 'Import failed.' };
       }
@@ -241,6 +287,7 @@ function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: 
                   One per line. Cards download through RisuRealm's official API; the creator and link are kept.
                 </span>
               </label>
+              {shareToggle}
               <Button
                 disabled={!realmIds.length}
                 onClick={() => run(realmIds.map((id) => ({ label: realmPageUrl(id).replace('https://', ''), sourceUrl: realmPageUrl(id), file: () => downloadRealmCard(id) })))}
@@ -281,6 +328,7 @@ function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: 
                   hint="Where you downloaded the card, so the creator stays credited."
                 />
               )}
+              {shareToggle}
               <Button disabled={!files.length} onClick={() => run(files.map((f) => ({ label: f.name, sourceUrl: files.length === 1 ? sourceUrl.trim() : '', file: async () => f })))}>
                 <Upload className="size-4" /> Import {files.length > 1 ? `${files.length} cards` : 'card'}
               </Button>

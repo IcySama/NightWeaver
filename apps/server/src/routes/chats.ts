@@ -12,7 +12,7 @@ import { currentUser, requireUser } from '../http/session.ts';
 import { jsonBody } from '../http/validate.ts';
 import { LlmError } from '../llm/lmstudio.ts';
 import { DEFAULT_LOADED_CONTEXT, getLlmSettings, pickModel } from '../llm/settings.ts';
-import { findOwnCharacter } from './characters.ts';
+import { findVisibleCharacter } from './characters.ts';
 
 const notFound = () => new ApiError(404, 'NOT_FOUND', 'Chat not found.');
 const busy = () => new ApiError(409, 'BUSY', 'Wait for the current reply to finish, or stop it.');
@@ -100,7 +100,7 @@ export const chatRoutes = new Hono<AppEnv>()
 
   .post('/', jsonBody(createChatRequest), (c) => {
     const { characterId, greetingIndex } = c.req.valid('json');
-    const character = findOwnCharacter(c, characterId);
+    const character = findVisibleCharacter(c, characterId);
     const user = currentUser(c);
     // Every greeting becomes a first message; the others stay one swipe away.
     const greetings = [character.firstMessage, ...character.alternateGreetings].map((g, i) => ({ i, text: g.trim() })).filter((g) => g.text);

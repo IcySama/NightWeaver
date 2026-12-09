@@ -111,3 +111,64 @@ describe('tagline', () => {
     expect(t.endsWith('word…')).toBe(true);
   });
 });
+
+describe('sharing with everyone', () => {
+  async function friendOf(h: ReturnType<typeof makeHarness>, admin: Client) {
+    const { code } = (await admin.post('/invites', {})).json;
+    const friend = h.client();
+    expect((await friend.post('/auth/register', { inviteCode: code, username: 'friend', displayName: 'Friend', password: 'another good password' })).status).toBe(201);
+    return friend;
+  }
+
+  it("lets the admin put characters into everyone's deck", async () => {
+    const h = makeHarness();
+    const admin = await setupAdmin(h);
+    const friend = await friendOf(h, admin);
+    const { mira } = await library(admin);
+
+    expect((await discover(friend)).deck).toEqual([]);
+    const shared = await admin.req('PATCH', `/characters/${mira.id}/visibility`, { visibility: 'public' });
+    expect(shared.json.character).toMatchObject({ shared: true, mine: true });
+
+    const d = await discover(friend);
+    expect(names(d)).toEqual(['Mira']);
+    expect(d.deck[0]).toMatchObject({ mine: false, shared: true, tagline: 'A witch who runs a tea shop.' });
+
+    // The friend can open it, see who shared it, see the portrait, save it and chat with it.
+    const profile = (await friend.get(`/characters/${mira.id}`)).json.character;
+    expect(profile).toMatchObject({ name: 'Mira', sharedBy: 'Icy', mine: false });
+    expect((await friend.req('PUT', `/characters/${mira.id}/reaction`, { kind: 'like' })).status).toBe(204);
+    expect(((await friend.get('/characters')).json.characters as CharacterSummary[]).map((x) => x.name)).toEqual(['Mira']);
+    const chat = await friend.post('/chats', { characterId: mira.id });
+    expect(chat.status).toBe(201);
+
+    // But it stays the admin's: the friend cannot delete or unshare it.
+    expect((await friend.del(`/characters/${mira.id}`)).status).toBe(403);
+    expect((await friend.req('PATCH', `/characters/${mira.id}/visibility`, { visibility: 'private' })).status).toBe(403);
+
+    // Unsharing hides it from the deck, profile and library, but the friend's chat keeps working.
+    await admin.req('PATCH', `/characters/${mira.id}/visibility`, { visibility: 'private' });
+    expect((await discover(friend)).deck).toEqual([]);
+    expect((await friend.get(`/characters/${mira.id}`)).status).toBe(404);
+    expect((await friend.get('/characters')).json.characters).toEqual([]);
+    expect((await friend.get(`/chats/${chat.json.id}`)).status).toBe(200);
+  });
+
+  it('can share right at import, but only for the admin', async () => {
+    const h = makeHarness();
+    const admin = await setupAdmin(h);
+    const friend = await friendOf(h, admin);
+    const file = () => new Blob([JSON.stringify(v2Card)], { type: 'application/json' });
+
+    const r = await admin.upload('/characters/import', { file: file(), shareWithEveryone: 'true' });
+    expect(r.json.character.shared).toBe(true);
+    expect(names(await discover(friend))).toEqual(['Seraphine']);
+
+    expect((await friend.upload('/characters/import', { file: file(), shareWithEveryone: 'true' })).status).toBe(403);
+    const own = await friend.upload('/characters/import', { file: file() });
+    expect(own.json.character).toMatchObject({ shared: false, mine: true });
+    expect((await friend.req('PATCH', `/characters/${own.json.character.id}/visibility`, { visibility: 'public' })).status).toBe(403);
+    // The friend's private copy never reaches the admin.
+    expect((await discover(admin)).deck.map((x) => x.id)).not.toContain(own.json.character.id);
+  });
+});

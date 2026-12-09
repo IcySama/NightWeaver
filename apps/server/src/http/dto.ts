@@ -30,19 +30,28 @@ export function tagline(c: Pick<Character, 'name' | 'creatorNotes' | 'descriptio
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max * 0.6)).trimEnd()}…`;
 }
 
-export const toCharacterSummary = (c: Character, saved = false, userName?: string): CharacterSummary => ({
+/** Who is looking: their id decides `mine`, their name fills {{user}} in teasers. */
+export interface Viewer {
+  id: string;
+  displayName: string;
+}
+
+export const toCharacterSummary = (c: Character, viewer: Viewer, saved = false): CharacterSummary => ({
   id: c.id,
   name: c.name,
   creator: c.creator,
   tags: c.tags,
   avatar: c.avatarHash,
-  tagline: tagline(c, userName),
+  tagline: tagline(c, viewer.displayName),
   saved,
+  mine: c.ownerId === viewer.id,
+  shared: c.visibility === 'public',
   createdAt: c.createdAt.toISOString(),
 });
 
-export const toCharacterDetail = (c: Character, saved = false, userName?: string): CharacterDetail => ({
-  ...toCharacterSummary(c, saved, userName),
+export const toCharacterDetail = (c: Character, viewer: Viewer, saved = false, ownerName: string | null = null): CharacterDetail => ({
+  ...toCharacterSummary(c, viewer, saved),
+  sharedBy: c.ownerId === viewer.id ? null : ownerName,
   nickname: c.nickname,
   description: c.description,
   personality: c.personality,

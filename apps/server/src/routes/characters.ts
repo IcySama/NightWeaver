@@ -1,9 +1,9 @@
 import { CardImportError, parseCardFile, MAX_CARD_FILE_BYTES } from '@nightweaver/cards';
-import { reactionRequest, sourceUrlSchema, type ImportResult } from '@nightweaver/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { reactionRequest, sourceUrlSchema, visibilityRequest, type ImportResult } from '@nightweaver/shared';
+import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import type { Db } from '../db/index.ts';
-import { characterReactions, characters } from '../db/schema.ts';
+import { characterReactions, characters, users } from '../db/schema.ts';
 import type { AppEnv } from '../http/context.ts';
 import { toCharacterDetail, toCharacterSummary } from '../http/dto.ts';
 import { ApiError } from '../http/errors.ts';
@@ -12,22 +12,32 @@ import { jsonBody } from '../http/validate.ts';
 
 const notFound = () => new ApiError(404, 'NOT_FOUND', 'Character not found.');
 
-/** Characters are private to their owner for now; sharing arrives with the social features. */
-export function findOwnCharacter(c: Context<AppEnv>, id: string) {
+/**
+ * Which characters a user can see: their own, plus those shared with everyone on this server
+ * (only an admin can share). Friends-only sharing joins here with the social features, and
+ * every reader (Discover, profiles, chats, images) follows automatically.
+ */
+export const visibleTo = (userId: string) => or(eq(characters.ownerId, userId), eq(characters.visibility, 'public'));
+
+/** A character the user may look at, save and chat with. Hidden ones are a plain 404. */
+export function findVisibleCharacter(c: Context<AppEnv>, id: string) {
   const row = c.var.deps.db
     .select()
     .from(characters)
-    .where(and(eq(characters.id, id), eq(characters.ownerId, currentUser(c).id)))
+    .where(and(eq(characters.id, id), visibleTo(currentUser(c).id)))
     .get();
   if (!row) throw notFound();
   return row;
 }
 
-/**
- * Which characters a user can see. For now only their own; friends' shared characters join
- * here with the social features, and every list (library, Discover) follows automatically.
- */
-export const visibleTo = (userId: string) => eq(characters.ownerId, userId);
+/** A character the user owns: only the owner can delete it or change who sees it. */
+export function findOwnCharacter(c: Context<AppEnv>, id: string) {
+  const row = findVisibleCharacter(c, id);
+  if (row.ownerId !== currentUser(c).id) throw new ApiError(403, 'FORBIDDEN', 'Only the owner can change this character.');
+  return row;
+}
+
+const shareNotAllowed = () => new ApiError(403, 'FORBIDDEN', 'Only the admin can share characters with everyone.');
 
 /** Ids of the characters this user saved. */
 export function savedIds(db: Db, userId: string): Set<string> {
@@ -43,10 +53,16 @@ export const characterRoutes = new Hono<AppEnv>()
   .use(requireUser)
 
   .get('/', (c) => {
+    // The library: your own characters plus shared ones you saved.
     const user = currentUser(c);
-    const rows = c.var.deps.db.select().from(characters).where(visibleTo(user.id)).orderBy(desc(characters.createdAt)).all();
     const saved = savedIds(c.var.deps.db, user.id);
-    return c.json({ characters: rows.map((r) => toCharacterSummary(r, saved.has(r.id), user.displayName)) });
+    const rows = c.var.deps.db
+      .select()
+      .from(characters)
+      .where(or(eq(characters.ownerId, user.id), and(eq(characters.visibility, 'public'), inArray(characters.id, [...saved]))))
+      .orderBy(desc(characters.createdAt))
+      .all();
+    return c.json({ characters: rows.map((r) => toCharacterSummary(r, user, saved.has(r.id))) });
   })
 
   .post('/import', async (c) => {
@@ -56,6 +72,8 @@ export const characterRoutes = new Hono<AppEnv>()
     const file = body.file;
     if (!(file instanceof File)) throw new ApiError(400, 'VALIDATION', 'Upload a character card file.', { file: ['Choose a file.'] });
     if (file.size > MAX_CARD_FILE_BYTES) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Card files can be at most 20 MB.');
+    const share = body.shareWithEveryone === 'true';
+    if (share && currentUser(c).role !== 'admin') throw shareNotAllowed();
     const sourceUrl = sourceUrlSchema.safeParse(typeof body.sourceUrl === 'string' ? body.sourceUrl : '');
     if (!sourceUrl.success) throw new ApiError(400, 'VALIDATION', 'Check the source link.', { sourceUrl: [sourceUrl.error.issues[0]!.message] });
 
@@ -102,22 +120,33 @@ export const characterRoutes = new Hono<AppEnv>()
         rawCard: raw,
         characterBook: card.characterBook,
         avatarHash,
+        visibility: share ? 'public' : 'private',
       })
       .returning()
       .get();
-    const result: ImportResult = { character: toCharacterDetail(row, false, currentUser(c).displayName), warnings };
+    const result: ImportResult = { character: toCharacterDetail(row, currentUser(c)), warnings };
     return c.json(result, 201);
   })
 
   .get('/:id', (c) => {
     const user = currentUser(c);
+    const row = findVisibleCharacter(c, c.req.param('id'));
+    const owner = c.var.deps.db.select({ name: users.displayName }).from(users).where(eq(users.id, row.ownerId)).get();
+    return c.json({ character: toCharacterDetail(row, user, savedIds(c.var.deps.db, user.id).has(row.id), owner?.name ?? null) });
+  })
+
+  /** Share with everyone (admin only) or make private again. Existing chats keep working. */
+  .patch('/:id/visibility', jsonBody(visibilityRequest), (c) => {
     const row = findOwnCharacter(c, c.req.param('id'));
-    return c.json({ character: toCharacterDetail(row, savedIds(c.var.deps.db, user.id).has(row.id), user.displayName) });
+    const { visibility } = c.req.valid('json');
+    if (visibility === 'public' && currentUser(c).role !== 'admin') throw shareNotAllowed();
+    const updated = c.var.deps.db.update(characters).set({ visibility }).where(eq(characters.id, row.id)).returning().get()!;
+    return c.json({ character: toCharacterDetail(updated, currentUser(c), savedIds(c.var.deps.db, currentUser(c).id).has(row.id)) });
   })
 
   /** Save (like) or pass on a character; a new reaction replaces the old one. */
   .put('/:id/reaction', jsonBody(reactionRequest), (c) => {
-    const row = findOwnCharacter(c, c.req.param('id'));
+    const row = findVisibleCharacter(c, c.req.param('id'));
     const { kind } = c.req.valid('json');
     c.var.deps.db
       .insert(characterReactions)
@@ -128,7 +157,7 @@ export const characterRoutes = new Hono<AppEnv>()
   })
 
   .delete('/:id/reaction', (c) => {
-    const row = findOwnCharacter(c, c.req.param('id'));
+    const row = findVisibleCharacter(c, c.req.param('id'));
     c.var.deps.db
       .delete(characterReactions)
       .where(and(eq(characterReactions.userId, currentUser(c).id), eq(characterReactions.characterId, row.id)))

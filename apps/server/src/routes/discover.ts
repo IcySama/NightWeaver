@@ -34,7 +34,7 @@ export const discoverRoutes = new Hono<AppEnv>()
 
     const candidates: DeckCard[] = visible
       .filter((ch) => !reactions.has(ch.id))
-      .map((ch) => ({ ...toCharacterSummary(ch, false, user.displayName), chatCount: chatCounts.get(ch.id) ?? 0 }));
+      .map((ch) => ({ ...toCharacterSummary(ch, user), chatCount: chatCounts.get(ch.id) ?? 0 }));
 
     const tagCounts = new Map<string, { tag: string; count: number }>();
     for (const card of candidates)
