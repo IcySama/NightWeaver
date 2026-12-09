@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { csrf } from 'hono/csrf';
 import { secureHeaders } from 'hono/secure-headers';
+import { accountRoutes, backupRoutes } from '../routes/account.ts';
 import { assetRoutes } from '../routes/assets.ts';
 import { authRoutes } from '../routes/auth.ts';
 import { characterRoutes } from '../routes/characters.ts';
@@ -42,7 +43,9 @@ export function createApp(deps: Deps, options: AppOptions = {}) {
     .route('/discover', discoverRoutes)
     .route('/chats', chatRoutes)
     .route('/llm', llmRoutes)
-    .route('/assets', assetRoutes);
+    .route('/assets', assetRoutes)
+    .route('/me', accountRoutes)
+    .route('/admin/backups', backupRoutes);
 
   const app = new Hono<AppEnv>();
 

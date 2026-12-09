@@ -1,11 +1,11 @@
 import { assetUrl } from '@nightweaver/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useCanGoBack, useNavigate, useParams, useRouter } from '@tanstack/react-router';
-import { ArrowLeft, ExternalLink, Heart, MessageCircle, Trash, Users } from 'lucide-react';
+import { ArrowLeft, Download, ExternalLink, Heart, MessageCircle, Trash, Users } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState, type ReactNode } from 'react';
 import { RoleplayText } from '../components/RoleplayText.tsx';
-import { Alert, Button, cx } from '../components/ui.tsx';
+import { Alert, Button, buttonClass, cx } from '../components/ui.tsx';
 import { meQuery } from '../lib/auth.ts';
 import { characterQuery, chatsQuery, useDeleteCharacter, useSetSaved, useSetShared, useStartChat } from '../lib/queries.ts';
 
@@ -169,6 +169,9 @@ export function CharacterPage() {
 
         {c.mine && (
           <div className="flex flex-col items-start gap-2 border-t border-ink-800 pt-6">
+            <a href={`/api/characters/${c.id}/card`} download className={buttonClass('quiet', 'h-10 px-3')}>
+              <Download className="size-4" /> Export card
+            </a>
             {!confirmDelete ? (
               <Button variant="danger" className="h-10 px-3" onClick={() => setConfirmDelete(true)}>
                 <Trash className="size-4" /> Delete character

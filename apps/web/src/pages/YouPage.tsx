@@ -1,10 +1,10 @@
-import type { InviteSummary } from '@nightweaver/shared';
+import type { BackupStatus, InviteSummary } from '@nightweaver/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Check, Copy, LogOut, Plus, Share, Smartphone, Ticket, X } from 'lucide-react';
+import { Archive, Check, Copy, DatabaseBackup, Download, LogOut, Plus, Share, Smartphone, Ticket, X } from 'lucide-react';
 import { useState } from 'react';
 import { EnginePanel } from '../components/EnginePanel.tsx';
-import { Alert, Button, cx, PageHeader } from '../components/ui.tsx';
+import { Alert, Button, buttonClass, cx, PageHeader } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { meQuery, useLogout } from '../lib/auth.ts';
 import { isIos, isStandalone, promptInstall, usePwa } from '../lib/pwa.ts';
@@ -38,9 +38,67 @@ export function YouPage() {
 
         <AppPanel />
         <EnginePanel canEdit={me.role === 'admin'} />
+        <DataPanel />
         {me.role === 'admin' && <InvitesPanel />}
+        {me.role === 'admin' && <BackupsPanel />}
       </div>
     </>
+  );
+}
+
+/** Download everything you have in NightWeaver. */
+function DataPanel() {
+  return (
+    <section className="rounded-3xl border border-ink-800 bg-ink-900/70 p-5">
+      <h2 className="mb-2 flex items-center gap-2 text-lg font-medium">
+        <Archive className="size-5 text-moon" /> Your data
+      </h2>
+      <p className="text-sm leading-relaxed text-mist-400">
+        A ZIP with your characters as card files, every chat (readable and in SillyTavern format) and a complete copy with all branches and memories.
+      </p>
+      <a href="/api/me/export" download className={buttonClass('ghost', 'mt-4 h-10 px-4')}>
+        <Download className="size-4" /> Download everything
+      </a>
+    </section>
+  );
+}
+
+const backupsQuery = { queryKey: ['backups'], queryFn: () => api<BackupStatus>('/admin/backups') };
+
+const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+/** Automatic database backups. They stay on the host machine; the app can't download them. */
+function BackupsPanel() {
+  const qc = useQueryClient();
+  const { data } = useQuery(backupsQuery);
+  const run = useMutation({
+    mutationFn: () => api<BackupStatus>('/admin/backups', { method: 'POST' }),
+    onSuccess: (r) => qc.setQueryData(backupsQuery.queryKey, r),
+  });
+  const latest = data?.backups[0];
+  return (
+    <section className="rounded-3xl border border-ink-800 bg-ink-900/70 p-5">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-lg font-medium">
+          <DatabaseBackup className="size-5 text-moon" /> Backups
+        </h2>
+        <Button variant="ghost" className="h-10 shrink-0 px-4" onClick={() => run.mutate()} loading={run.isPending}>
+          Back up now
+        </Button>
+      </div>
+      {data && (
+        <p className="text-sm leading-relaxed text-mist-400">
+          {data.enabled ? `Daily, keeping the last ${data.keep}. ` : 'Automatic backups are off (NW_BACKUP_KEEP=0). '}
+          {latest ? `Last backup ${new Date(latest.createdAt).toLocaleString()} (${fmtBytes(latest.bytes)}).` : 'No backups yet.'}
+        </p>
+      )}
+      {run.error && <div className="mt-3"><Alert>{run.error.message}</Alert></div>}
+      {data && (
+        <p className="mt-3 text-xs leading-relaxed text-mist-500">
+          Saved on the server in <span className="break-all font-mono text-mist-400">{data.folder}</span>. They include everyone's chats, so they can't be downloaded here. Restoring is explained in the README.
+        </p>
+      )}
+    </section>
   );
 }
 

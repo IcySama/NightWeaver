@@ -10,6 +10,7 @@ import { toMessageDto } from '../http/dto.ts';
 import { ApiError } from '../http/errors.ts';
 import { currentUser, requireUser } from '../http/session.ts';
 import { jsonBody } from '../http/validate.ts';
+import { chatFileBase, chatToJsonl, chatToMarkdown, download } from '../export.ts';
 import { LlmError } from '../llm/lmstudio.ts';
 import { forgetSummariesCovering, storyMessages, summaryForPath } from '../llm/memory.ts';
 import { DEFAULT_LOADED_CONTEXT, getLlmSettings, pickModel } from '../llm/settings.ts';
@@ -159,6 +160,18 @@ export const chatRoutes = new Hono<AppEnv>()
 
   .get('/:id', (c) => {
     return c.json(chatDetail(c, c.req.param('id')));
+  })
+
+  /** The conversation as shown, as Markdown (default) or SillyTavern JSONL. */
+  .get('/:id/export', (c) => {
+    const { chat, character } = findOwnChat(c, c.req.param('id'));
+    const tree = ChatTree.load(c.var.deps.db, chat.id);
+    const userName = currentUser(c).displayName;
+    const base = chatFileBase(character.name, chat);
+    if (c.req.query('format') === 'jsonl') {
+      return download({ filename: `${base}.jsonl`, type: 'application/jsonl; charset=utf-8', bytes: Buffer.from(chatToJsonl(chat, tree, character.name, userName)) });
+    }
+    return download({ filename: `${base}.md`, type: 'text/markdown; charset=utf-8', bytes: Buffer.from(chatToMarkdown(chat, tree, character.name, userName)) });
   })
 
   .delete('/:id', (c) => {
