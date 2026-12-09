@@ -1,0 +1,236 @@
+import { assetUrl, type ChatDetail, type ChatMessageDto } from '@nightweaver/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { ArrowLeft, ArrowUp, RotateCcw, Square, Trash } from 'lucide-react';
+import { motion } from 'motion/react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Avatar } from '../components/Avatar.tsx';
+import { RoleplayText } from '../components/RoleplayText.tsx';
+import { Alert, cx } from '../components/ui.tsx';
+import { api } from '../lib/api.ts';
+import { chatQuery, chatsQuery, llmStatusQuery, useDeleteChat } from '../lib/queries.ts';
+import { useChatStream, type LiveReply } from '../lib/useChatStream.ts';
+
+export function ChatPage() {
+  const { chatId } = useParams({ strict: false }) as { chatId: string };
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { data: chat, error } = useQuery(chatQuery(chatId));
+  const { live, connect } = useChatStream(chatId, chat?.generating ?? false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const del = useDeleteChat();
+
+  const updateChat = (fn: (c: ChatDetail) => ChatDetail) => qc.setQueryData<ChatDetail>(chatQuery(chatId).queryKey, (old) => (old ? fn(old) : old));
+
+  const send = useMutation({
+    mutationFn: (content: string) => api<{ userMessage: ChatMessageDto; reply: ChatMessageDto }>(`/chats/${chatId}/messages`, { body: { content } }),
+    onSuccess: ({ userMessage, reply }) => {
+      stick.current = true;
+      updateChat((c) => ({ ...c, generating: true, messages: [...c.messages, userMessage, reply] }));
+      connect();
+      qc.invalidateQueries({ queryKey: chatsQuery.queryKey, exact: true });
+    },
+  });
+  const retry = useMutation({
+    mutationFn: () => api<{ reply: ChatMessageDto }>(`/chats/${chatId}/retry`, { method: 'POST' }),
+    onSuccess: ({ reply }) => {
+      updateChat((c) => ({ ...c, generating: true, messages: c.messages.map((m) => (m.id === reply.id ? reply : m)) }));
+      connect();
+    },
+  });
+  const stop = useMutation({ mutationFn: () => api(`/chats/${chatId}/stop`, { method: 'POST' }) });
+
+  // Follow the conversation as it grows, unless the reader scrolled up.
+  const lastContent = live?.content.length ?? 0;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [chat?.messages.length, lastContent]);
+
+  if (error) return <div className="p-6"><Alert>{error.message}</Alert></div>;
+
+  const generating = (chat?.generating ?? false) || live !== null;
+  const last = chat?.messages.at(-1);
+  const canRetry = !generating && last?.role === 'assistant' && (last.status === 'error' || last.status === 'cancelled') && chat!.messages.length > 1;
+
+  return (
+    <div className="relative flex h-dvh flex-col overflow-hidden">
+      {/* Character ambience */}
+      {chat?.character.avatar && (
+        <img src={assetUrl(chat.character.avatar, 'card')} alt="" aria-hidden className="pointer-events-none absolute inset-0 size-full scale-125 object-cover opacity-[0.12] blur-3xl" />
+      )}
+
+      <header className="relative z-10 flex items-center gap-3 border-b border-ink-800/80 bg-ink-950/70 px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-xl">
+        <Link to="/chats" aria-label="Back to chats" className="grid size-10 place-items-center rounded-full hover:bg-ink-800">
+          <ArrowLeft className="size-5" />
+        </Link>
+        {chat && (
+          <Link to="/characters/$characterId" params={{ characterId: chat.character.id }} className="flex min-w-0 flex-1 items-center gap-3">
+            <Avatar hash={chat.character.avatar} name={chat.character.name} className="size-10" />
+            <div className="min-w-0">
+              <p className="truncate font-medium leading-tight">{chat.character.name}</p>
+              <EngineStatus generating={generating} live={live} />
+            </div>
+          </Link>
+        )}
+        <button
+          aria-label="Delete chat"
+          className="grid size-10 place-items-center rounded-full text-mist-500 hover:bg-ink-800 hover:text-danger"
+          onClick={() => {
+            if (confirm('Delete this conversation? This cannot be undone.')) del.mutate(chatId, { onSuccess: () => navigate({ to: '/chats' }) });
+          }}
+        >
+          <Trash className="size-4" />
+        </button>
+      </header>
+
+      <div
+        ref={scroller}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+        className="relative flex-1 overflow-y-auto overscroll-contain"
+      >
+        <div className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6 lg:px-8">
+          {chat?.messages.map((m) => (
+            <Message key={m.id} message={m} live={live?.messageId === m.id ? live : null} characterName={chat.character.name} avatar={chat.character.avatar} />
+          ))}
+          {canRetry && (
+            <div className="flex justify-center">
+              <button onClick={() => retry.mutate()} disabled={retry.isPending} className="inline-flex items-center gap-2 rounded-full border border-ink-700 bg-ink-900/80 px-4 py-2 text-sm text-mist-200 hover:border-moon/50">
+                <RotateCcw className="size-4" /> Try again
+              </button>
+            </div>
+          )}
+          {(send.error || retry.error) && <Alert>{(send.error ?? retry.error)!.message}</Alert>}
+        </div>
+      </div>
+
+      <Composer
+        generating={generating}
+        sending={send.isPending}
+        onSend={(text) => send.mutateAsync(text).then(() => true, () => false)}
+        onStop={() => stop.mutate()}
+        placeholder={chat ? `Message ${chat.character.name}…` : ''}
+      />
+    </div>
+  );
+}
+
+function EngineStatus({ generating, live }: { generating: boolean; live: LiveReply | null }) {
+  const { data: status } = useQuery(llmStatusQuery);
+  const [slow, setSlow] = useState(false);
+  const waiting = live?.phase === 'waiting';
+  useEffect(() => {
+    setSlow(false);
+    if (!waiting) return;
+    const t = setTimeout(() => setSlow(true), 3500);
+    return () => clearTimeout(t);
+  }, [waiting]);
+
+  let text = 'online';
+  let tone = 'text-mist-500';
+  if (status && !status.reachable) [text, tone] = ['LM Studio is offline', 'text-danger'];
+  else if (live?.phase === 'queued') text = `waiting in line (${live.queuePosition})`;
+  else if (waiting) [text, tone] = [slow ? 'waking up the model…' : 'thinking…', 'text-moon'];
+  else if (generating) [text, tone] = ['typing…', 'text-moon'];
+  return <p className={cx('truncate text-xs', tone)}>{text}</p>;
+}
+
+function Message({ message: m, live, characterName, avatar }: { message: ChatMessageDto; live: LiveReply | null; characterName: string; avatar: string | null }) {
+  if (m.role === 'user')
+    return (
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="ml-auto max-w-[85%] rounded-3xl rounded-br-lg border border-ember/20 bg-gradient-to-br from-ember/15 to-violet/15 px-4 py-3 text-[15.5px] leading-relaxed text-mist-50 lg:max-w-[75%]">
+        <RoleplayText text={m.content} />
+      </motion.div>
+    );
+
+  const content = live ? live.content : m.content;
+  const pending = live ? !live.content : m.status === 'pending' || (m.status === 'streaming' && !m.content);
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex max-w-full gap-3">
+      <Avatar hash={avatar} name={characterName} className="mt-1 size-8" />
+      <div className="min-w-0 flex-1">
+        <p className="mb-1 text-xs font-medium text-mist-500">{characterName}</p>
+        {pending ? (
+          <TypingDots />
+        ) : (
+          <div className="text-[15.5px] leading-relaxed text-mist-200">
+            <RoleplayText text={content} />
+            {live && <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-full bg-moon/70" />}
+          </div>
+        )}
+        {!live && m.status === 'error' && <p className="mt-2 text-sm text-danger">{m.error ?? 'This reply failed.'}</p>}
+        {!live && m.status === 'cancelled' && <p className="mt-1 text-xs text-mist-500">Stopped</p>}
+      </div>
+    </motion.div>
+  );
+}
+
+function TypingDots() {
+  return (
+    <div className="flex h-6 items-center gap-1" aria-label="Writing">
+      {[0, 1, 2].map((i) => (
+        <motion.span key={i} className="size-2 rounded-full bg-mist-400" animate={{ opacity: [0.25, 1, 0.25] }} transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.18 }} />
+      ))}
+    </div>
+  );
+}
+
+function Composer({ generating, sending, onSend, onStop, placeholder }: { generating: boolean; sending: boolean; onSend: (t: string) => Promise<boolean>; onStop: () => void; placeholder: string }) {
+  const [text, setText] = useState('');
+  const area = useRef<HTMLTextAreaElement>(null);
+  // On touch devices Enter inserts a newline; on desktop it sends (Shift+Enter for a newline).
+  const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [text]);
+
+  const submit = async () => {
+    const t = text.trim();
+    if (!t || generating || sending) return;
+    setText('');
+    if (!(await onSend(t))) setText(t); // keep the draft if sending failed
+  };
+
+  return (
+    <div className="relative z-10 border-t border-ink-800/80 bg-ink-950/80 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl">
+      <div className="mx-auto flex max-w-3xl items-end gap-2 lg:px-5">
+        <textarea
+          ref={area}
+          rows={1}
+          value={text}
+          placeholder={placeholder}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+          className="max-h-[200px] min-h-12 flex-1 resize-none rounded-3xl border border-ink-700 bg-ink-900/90 px-4 py-3 text-[16px] leading-6 text-mist-50 placeholder:text-mist-500 focus:border-moon/60 focus:outline-none"
+        />
+        {generating ? (
+          <button onClick={onStop} aria-label="Stop reply" className="grid size-12 shrink-0 place-items-center rounded-full border border-ink-600 bg-ink-850 text-mist-50 hover:border-danger/60">
+            <Square className="size-4 fill-current" />
+          </button>
+        ) : (
+          <button
+            onClick={() => void submit()}
+            disabled={!text.trim() || sending}
+            aria-label="Send"
+            className="grid size-12 shrink-0 place-items-center rounded-full bg-thread text-ink-950 transition disabled:opacity-40 active:scale-95"
+          >
+            <ArrowUp className="size-5" strokeWidth={2.5} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

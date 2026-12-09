@@ -80,6 +80,7 @@ Host model: `google/gemma-4-26b-a4b` (MLX 4-bit, max context 262k). Embeddings: 
 | 2 parallel | ~34 tok/s each | Default concurrency **2**: one chat reply + one background job. |
 | 4 parallel | ~24 tok/s each (aggregate ~96) | Configurable for when more users join. |
 | Abort mid-stream | Stops cleanly; next request works immediately | Cancel / stop button maps directly to aborting the upstream request. |
+| JIT-loaded context | A just-in-time load gets only **8192** tokens of context (parallel 4, TTL 1 h), even though the model supports 262k | The prompt builder budgets against the loaded instance's real context (native `/api/v1/models`). Choosing a larger context at load time is planned for Phase 2. |
 
 ## Character card findings (real Character Tavern files, 2026-12-09)
 
@@ -95,7 +96,7 @@ Real cards live in `fixtures/private/` (gitignored — third-party content is ne
 ## Roadmap
 
 0. Foundation — monorepo, server skeleton, migrations, auth & invites, security baseline, design tokens, app shell. **Done (2026-12-09).**
-1. Core slice — LM Studio integration, card import, library, streaming persisted chat. **Milestone:** import a Character Tavern card on the phone and chat, surviving screen lock.
+1. Core slice — LM Studio integration, card import, library, streaming persisted chat. **Milestone:** import a Character Tavern card on the phone and chat, surviving screen lock. **Done (2026-12-09).** Generation runs on the server independently of the HTTP request (queue, periodic flush to SQLite, SSE with snapshot-on-reconnect), so locking the phone or closing the tab never loses a reply.
 2. Roleplay depth — regenerate/alternatives, edit, branching, personas, alternate greetings, macros, example dialogue, presets, token budgeting.
 3. Discovery — swipe deck, bookmarks, profiles, filters, search.
 4. Social — friends, visibility, shared library, friends feed.

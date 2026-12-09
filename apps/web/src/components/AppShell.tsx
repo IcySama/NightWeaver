@@ -12,13 +12,15 @@ const NAV: { to: '/' | '/chats' | '/library' | '/you'; label: string; icon: Luci
 
 function useActive() {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  return (to: string) => (to === '/' ? path === '/' : path.startsWith(to));
+  return { path, isActive: (to: string) => (to === '/' ? path === '/' : path.startsWith(to) || (to === '/library' && path.startsWith('/characters'))) };
 }
 
 export function AppShell() {
-  const isActive = useActive();
+  const { path, isActive } = useActive();
+  // An open conversation takes the whole screen on phones.
+  const immersive = /^\/chats\/[^/]+/.test(path);
   return (
-    <div className="min-h-dvh lg:pl-64 landscape-phone:pl-[calc(76px+env(safe-area-inset-left))]">
+    <div className={cx('min-h-dvh lg:pl-64', !immersive && 'landscape-phone:pl-[calc(76px+env(safe-area-inset-left))]')}>
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-ink-800 bg-ink-900/60 px-4 py-6 backdrop-blur lg:flex">
         <Logo className="mb-10 px-3" />
@@ -43,7 +45,7 @@ export function AppShell() {
       </aside>
 
       {/* Landscape phone rail */}
-      <nav className="fixed inset-y-0 left-0 z-40 hidden w-[calc(76px+env(safe-area-inset-left))] flex-col items-center justify-center gap-1 border-r border-ink-800 bg-ink-950/85 pl-[env(safe-area-inset-left)] backdrop-blur-xl landscape-phone:flex">
+      <nav className={cx('fixed inset-y-0 left-0 z-40 hidden w-[calc(76px+env(safe-area-inset-left))] flex-col items-center justify-center gap-1 border-r border-ink-800 bg-ink-950/85 pl-[env(safe-area-inset-left)] backdrop-blur-xl', !immersive && 'landscape-phone:flex')}>
         {NAV.map(({ to, label, icon: Icon }) => (
           <Link key={to} to={to} aria-label={label} className="relative flex h-14 w-14 flex-col items-center justify-center gap-0.5 rounded-2xl">
             {isActive(to) && (
@@ -55,12 +57,12 @@ export function AppShell() {
         ))}
       </nav>
 
-      <main className="pt-safe pb-[calc(76px+env(safe-area-inset-bottom))] lg:pb-0 landscape-phone:pb-safe landscape-phone:pr-[env(safe-area-inset-right)]">
+      <main className={immersive ? 'landscape-phone:px-[env(safe-area-inset-left)]' : 'pt-safe pb-[calc(76px+env(safe-area-inset-bottom))] lg:pb-0 landscape-phone:pb-safe landscape-phone:pr-[env(safe-area-inset-right)]'}>
         <Outlet />
       </main>
 
       {/* Mobile tab bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-800 bg-ink-950/85 pb-safe backdrop-blur-xl lg:hidden landscape-phone:hidden">
+      <nav className={cx('fixed inset-x-0 bottom-0 z-40 border-t border-ink-800 bg-ink-950/85 pb-safe backdrop-blur-xl lg:hidden landscape-phone:hidden', immersive && 'hidden')}>
         <div className="mx-auto flex h-[68px] max-w-md items-stretch justify-around px-2">
           {NAV.map(({ to, label, icon: Icon }) => (
             <Link key={to} to={to} className="relative flex flex-1 flex-col items-center justify-center gap-1">
