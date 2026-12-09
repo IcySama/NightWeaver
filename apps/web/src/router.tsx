@@ -1,17 +1,19 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router';
+import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, Outlet, redirect } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell.tsx';
 import { ErrorScreen } from './components/ErrorScreen.tsx';
 import { meQuery, setupStatusQuery } from './lib/auth.ts';
-import { CharacterPage } from './pages/CharacterPage.tsx';
-import { ChatPage } from './pages/ChatPage.tsx';
-import { ChatsPage } from './pages/ChatsPage.tsx';
-import { DiscoverPage } from './pages/DiscoverPage.tsx';
-import { JoinPage } from './pages/JoinPage.tsx';
-import { LibraryPage } from './pages/LibraryPage.tsx';
-import { LoginPage } from './pages/LoginPage.tsx';
-import { SetupPage } from './pages/SetupPage.tsx';
-import { YouPage } from './pages/YouPage.tsx';
+
+// Each page is its own chunk, loaded on first visit (and preloaded on hover or touch).
+const CharacterPage = lazyRouteComponent(() => import('./pages/CharacterPage.tsx'), 'CharacterPage');
+const ChatPage = lazyRouteComponent(() => import('./pages/ChatPage.tsx'), 'ChatPage');
+const ChatsPage = lazyRouteComponent(() => import('./pages/ChatsPage.tsx'), 'ChatsPage');
+const DiscoverPage = lazyRouteComponent(() => import('./pages/DiscoverPage.tsx'), 'DiscoverPage');
+const JoinPage = lazyRouteComponent(() => import('./pages/JoinPage.tsx'), 'JoinPage');
+const LibraryPage = lazyRouteComponent(() => import('./pages/LibraryPage.tsx'), 'LibraryPage');
+const LoginPage = lazyRouteComponent(() => import('./pages/LoginPage.tsx'), 'LoginPage');
+const SetupPage = lazyRouteComponent(() => import('./pages/SetupPage.tsx'), 'SetupPage');
+const YouPage = lazyRouteComponent(() => import('./pages/YouPage.tsx'), 'YouPage');
 
 interface RouterContext {
   queryClient: QueryClient;

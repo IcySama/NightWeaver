@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -61,5 +61,25 @@ describe('installable app files', () => {
     const res = await h.app.request('http://x/chats/123');
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('NightWeaver');
+  });
+});
+
+describe('static file compression', () => {
+  const dist = mkdtempSync(join(tmpdir(), 'nw-dist-'));
+  writeFileSync(join(dist, 'index.html'), '<!doctype html><title>NightWeaver</title>');
+  mkdirSync(join(dist, 'assets'));
+  writeFileSync(join(dist, 'assets', 'app-abc123.js'), 'console.log("night weaver");\n'.repeat(500));
+  const h = makeHarness({ webDist: dist });
+
+  it('compresses scripts and caches them for a year', async () => {
+    const res = await h.app.request('http://x/assets/app-abc123.js', { headers: { 'accept-encoding': 'gzip, br' } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-encoding')).toMatch(/gzip|br|deflate/);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('leaves the API alone so chat streams are not buffered', async () => {
+    const res = await h.app.request('http://x/api/health', { headers: { 'accept-encoding': 'gzip' } });
+    expect(res.headers.get('content-encoding')).toBeNull();
   });
 });

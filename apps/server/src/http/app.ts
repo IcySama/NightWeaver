@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { compress } from 'hono/compress';
 import { csrf } from 'hono/csrf';
 import { secureHeaders } from 'hono/secure-headers';
 import { accountRoutes, backupRoutes } from '../routes/account.ts';
@@ -88,6 +89,8 @@ export function createApp(deps: Deps, options: AppOptions = {}) {
   if (options.webDist && existsSync(join(options.webDist, 'index.html'))) {
     const root = options.webDist;
     const indexHtml = readFileSync(join(root, 'index.html'), 'utf8');
+    // Scripts and styles shrink to about a third. Only static files: the chat event stream must not be buffered.
+    app.use('/assets/*', compress());
     app.use('/assets/*', async (c, next) => {
       await next();
       if (c.res.ok) c.header('Cache-Control', 'public, max-age=31536000, immutable');
