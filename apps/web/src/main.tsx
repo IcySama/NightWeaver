@@ -2,15 +2,22 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AppStatus } from './components/AppStatus.tsx';
 import { ApiError } from './lib/api.ts';
 import { meQuery } from './lib/auth.ts';
+import { startPwa } from './lib/pwa.ts';
 import { makeRouter } from './router.tsx';
 import './styles.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: (count, e) => !(e instanceof ApiError && e.status >= 400 && e.status < 500) && count < 2,
+      retry: (count, e) => {
+        if (!(e instanceof ApiError)) return count < 2;
+        // Unreachable server: one quick retry, then the offline screen (which keeps retrying).
+        if (e.status === 0) return count < 1;
+        return !(e.status >= 400 && e.status < 500) && count < 2;
+      },
       refetchOnWindowFocus: false,
     },
   },
@@ -27,10 +34,13 @@ queryClient.getQueryCache().subscribe((event) => {
   }
 });
 
+startPwa();
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <AppStatus />
     </QueryClientProvider>
   </StrictMode>,
 );

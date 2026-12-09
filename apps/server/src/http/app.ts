@@ -89,6 +89,11 @@ export function createApp(deps: Deps, options: AppOptions = {}) {
       await next();
       if (c.res.ok) c.header('Cache-Control', 'public, max-age=31536000, immutable');
     });
+    // The service worker and manifest must be re-checked on every visit so updates arrive.
+    app.use('/*', async (c, next) => {
+      await next();
+      if (c.res.ok && (c.req.path === '/sw.js' || c.req.path === '/manifest.webmanifest')) c.header('Cache-Control', 'no-cache');
+    });
     app.use('/*', serveStatic({ root }));
     // Client-side routes fall back to the SPA shell.
     app.get('*', (c) => {

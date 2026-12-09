@@ -15,6 +15,7 @@ import { openDb } from './db/index.ts';
 import { users } from './db/schema.ts';
 import { createApp } from './http/app.ts';
 import type { Deps } from './http/context.ts';
+import { viaTrustedProxy } from './http/proxy.ts';
 import { lanAddresses } from './net.ts';
 
 const config = loadConfig();
@@ -29,7 +30,7 @@ const setup = { token: hasUsers ? null : randomToken(9) };
 const FIFTEEN_MIN = 15 * 60 * 1000;
 
 function clientIp(c: Context): string {
-  if (config.trustProxy) {
+  if (viaTrustedProxy(c, config.trustProxy)) {
     const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
     if (forwarded) return forwarded;
   }
@@ -65,6 +66,7 @@ serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => 
   const urls = [`http://localhost:${info.port}`, ...lanAddresses().map((a) => `http://${a}:${info.port}`)];
   console.log(`\n  NightWeaver is running`);
   for (const u of urls) console.log(`  → ${u}`);
+  if (config.publicUrl) console.log(`  → ${config.publicUrl.origin} (through your proxy)`);
   console.log(`  Data: ${config.dataDir}`);
   console.log(`  LM Studio: ${config.lmStudioUrl}`);
   if (setup.token) {

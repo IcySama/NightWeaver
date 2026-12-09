@@ -2,13 +2,18 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createSession, validateSession } from '../auth/sessions.ts';
 import type { AppEnv } from './context.ts';
+import { viaTrustedProxy } from './proxy.ts';
 import { forbidden, unauthenticated } from './errors.ts';
 
 export const SESSION_COOKIE = 'nw_session';
 
 function isHttps(c: Context<AppEnv>): boolean {
   if (new URL(c.req.url).protocol === 'https:') return true;
-  return c.var.deps.config.trustProxy && c.req.header('x-forwarded-proto') === 'https';
+  const { trustProxy, publicUrl } = c.var.deps.config;
+  if (!viaTrustedProxy(c, trustProxy)) return false;
+  if (c.req.header('x-forwarded-proto') === 'https') return true;
+  // Not every proxy sends X-Forwarded-Proto; the configured public HTTPS address settles it.
+  return publicUrl?.protocol === 'https:' && c.req.header('host') === publicUrl.host;
 }
 
 function writeCookie(c: Context<AppEnv>, token: string, expires: Date) {

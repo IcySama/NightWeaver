@@ -1,12 +1,13 @@
 import type { InviteSummary } from '@nightweaver/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Check, Copy, LogOut, Plus, Ticket, X } from 'lucide-react';
+import { Check, Copy, LogOut, Plus, Share, Smartphone, Ticket, X } from 'lucide-react';
 import { useState } from 'react';
 import { EnginePanel } from '../components/EnginePanel.tsx';
 import { Alert, Button, cx, PageHeader } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { meQuery, useLogout } from '../lib/auth.ts';
+import { isIos, isStandalone, promptInstall, usePwa } from '../lib/pwa.ts';
 
 export function YouPage() {
   const { data: me } = useQuery(meQuery);
@@ -35,10 +36,51 @@ export function YouPage() {
           </Button>
         </section>
 
+        <AppPanel />
         <EnginePanel canEdit={me.role === 'admin'} />
         {me.role === 'admin' && <InvitesPanel />}
       </div>
     </>
+  );
+}
+
+/** Installing NightWeaver as an app on the home screen. */
+function AppPanel() {
+  const { canInstall } = usePwa();
+  let body;
+  if (isStandalone()) {
+    body = <p className="text-sm text-mist-400">You're using the installed app.</p>;
+  } else if (!window.isSecureContext) {
+    body = (
+      <p className="text-sm leading-relaxed text-mist-400">
+        Installing needs a secure (HTTPS) address. Ask whoever runs NightWeaver to set up Tailscale (see the README), then open the <span className="text-mist-200">https://…ts.net</span> address on this device.
+      </p>
+    );
+  } else if (canInstall) {
+    body = (
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-mist-400">Add NightWeaver to your home screen. It opens full screen, like an app.</p>
+        <Button variant="ghost" className="h-10 shrink-0 px-4" onClick={() => void promptInstall()}>
+          Install
+        </Button>
+      </div>
+    );
+  } else if (isIos()) {
+    body = (
+      <p className="text-sm leading-relaxed text-mist-400">
+        In Safari, tap <Share className="inline size-4 align-[-3px] text-mist-200" aria-label="Share" /> then <span className="text-mist-200">Add to Home Screen</span>.
+      </p>
+    );
+  } else {
+    body = <p className="text-sm text-mist-400">Use your browser's menu to install NightWeaver or add it to your home screen.</p>;
+  }
+  return (
+    <section className="rounded-3xl border border-ink-800 bg-ink-900/70 p-5">
+      <h2 className="mb-2 flex items-center gap-2 text-lg font-medium">
+        <Smartphone className="size-5 text-moon" /> App
+      </h2>
+      {body}
+    </section>
   );
 }
 
