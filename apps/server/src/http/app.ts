@@ -1,0 +1,101 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { csrf } from 'hono/csrf';
+import { secureHeaders } from 'hono/secure-headers';
+import { authRoutes } from '../routes/auth.ts';
+import { inviteRoutes } from '../routes/invites.ts';
+import type { AppEnv, Deps } from './context.ts';
+import { ApiError } from './errors.ts';
+import { loadSession } from './session.ts';
+
+export interface AppOptions {
+  /** Built web app to serve (apps/web/dist). Omitted in development and tests. */
+  webDist?: string;
+}
+
+export function createApp(deps: Deps, options: AppOptions = {}) {
+  const api = new Hono<AppEnv>()
+    .use(bodyLimit({
+      maxSize: 1024 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'That request is too large.');
+      },
+    }))
+    .use(loadSession)
+    .get('/health', (c) => c.json({ ok: true }))
+    .route('/', authRoutes)
+    .route('/invites', inviteRoutes);
+
+  const app = new Hono<AppEnv>();
+
+  app.use(async (c, next) => {
+    c.set('deps', deps);
+    await next();
+  });
+
+  app.use(
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        fontSrc: ["'self'"],
+        connectSrc: ["'self'"],
+        manifestSrc: ["'self'"],
+        workerSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+      // HSTS is left to the HTTPS proxy, so plain-HTTP LAN access keeps working.
+      strictTransportSecurity: false,
+      referrerPolicy: 'same-origin',
+      permissionsPolicy: { camera: [], microphone: [], geolocation: [] },
+    }),
+  );
+
+  // Rejects state-changing requests from other origins (Origin + Sec-Fetch-Site checks).
+  app.use('/api/*', csrf());
+  app.route('/api', api);
+  app.all('/api/*', () => {
+    throw new ApiError(404, 'NOT_FOUND', 'Not found.');
+  });
+
+  if (options.webDist && existsSync(join(options.webDist, 'index.html'))) {
+    const root = options.webDist;
+    const indexHtml = readFileSync(join(root, 'index.html'), 'utf8');
+    app.use('/assets/*', async (c, next) => {
+      await next();
+      if (c.res.ok) c.header('Cache-Control', 'public, max-age=31536000, immutable');
+    });
+    app.use('/*', serveStatic({ root }));
+    // Client-side routes fall back to the SPA shell.
+    app.get('*', (c) => {
+      c.header('Cache-Control', 'no-cache');
+      return c.html(indexHtml);
+    });
+  }
+
+  app.onError((err, c) => {
+    if (err instanceof ApiError) {
+      for (const [k, v] of Object.entries(err.headers ?? {})) c.header(k, v);
+      return c.json(err.toBody(), err.status);
+    }
+    if ('getResponse' in err && typeof err.getResponse === 'function') {
+      // Hono's own HTTPExceptions, e.g. from the CSRF middleware.
+      const res = err.getResponse() as Response;
+      return c.json({ error: { code: res.status === 403 ? 'FORBIDDEN' : 'INTERNAL', message: err.message || 'Request rejected.' } }, res.status as 403);
+    }
+    console.error(err);
+    return c.json({ error: { code: 'INTERNAL', message: 'Something went wrong on the server.' } }, 500);
+  });
+
+  return app;
+}
+
+export type ApiApp = ReturnType<typeof createApp>;

@@ -4,11 +4,13 @@
  */
 export class RateLimiter {
   private hits = new Map<string, { count: number; resetAt: number }>();
+  private readonly limit: number;
+  private readonly windowMs: number;
 
-  constructor(
-    private readonly limit: number,
-    private readonly windowMs: number,
-  ) {}
+  constructor(limit: number, windowMs: number) {
+    this.limit = limit;
+    this.windowMs = windowMs;
+  }
 
   /** Records a hit. Returns the seconds to wait if the key is over the limit, otherwise 0. */
   hit(key: string, now = Date.now()): number {

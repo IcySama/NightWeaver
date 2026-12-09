@@ -20,9 +20,6 @@ function limitIp(c: Context<AppEnv>) {
 const usernameTaken = () =>
   new ApiError(409, 'CONFLICT', 'That username is taken.', { username: ['That username is taken.'] });
 
-const isUniqueViolation = (e: unknown) =>
-  e instanceof Error && 'code' in e && e.code === 'SQLITE_CONSTRAINT_UNIQUE';
-
 export const authRoutes = new Hono<AppEnv>()
   .get('/setup', (c) => {
     const row = c.var.deps.db.select({ n: count() }).from(users).get();
@@ -123,5 +120,3 @@ export const authRoutes = new Hono<AppEnv>()
 function toMe(u: { id: string; username: string; displayName: string; role: 'admin' | 'member' }): MeResponse {
   return { user: { id: u.id, username: u.username, displayName: u.displayName, role: u.role } };
 }
-
-export { isUniqueViolation };

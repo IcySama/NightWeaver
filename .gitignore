@@ -3,6 +3,7 @@ dist/
 *.tsbuildinfo
 .env
 .env.*
+!.env.example
 # Runtime data (database, uploaded assets)
 data/
 # Real third-party character cards: used for local tests only, never committed

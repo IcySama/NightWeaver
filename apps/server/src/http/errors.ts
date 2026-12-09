@@ -4,14 +4,21 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
 /** Throw from any handler; turned into a consistent JSON error by the app's error handler. */
 export class ApiError extends HTTPException {
+  readonly code: ApiErrorCode;
+  readonly fields: Record<string, string[]> | undefined;
+  readonly headers: Record<string, string> | undefined;
+
   constructor(
     status: ContentfulStatusCode,
-    readonly code: ApiErrorCode,
+    code: ApiErrorCode,
     message: string,
-    readonly fields?: Record<string, string[]>,
-    readonly headers?: Record<string, string>,
+    fields?: Record<string, string[]>,
+    headers?: Record<string, string>,
   ) {
     super(status, { message });
+    this.code = code;
+    this.fields = fields;
+    this.headers = headers;
   }
 
   toBody(): ApiErrorBody {

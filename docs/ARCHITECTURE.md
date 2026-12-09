@@ -53,6 +53,8 @@ packages/prompt prompt assembly & token budgeting
 - Ownership enforced in the data-access layer, with integration tests that try cross-user reads. No admin route exposes chat content.
 - Uploaded cards are untrusted: size and decompression limits, strict parsing, sanitized Markdown only (no raw HTML from cards).
 - LM Studio never reachable from the network.
+- First-run admin setup requires a one-time code printed in the server console, so nobody else on the LAN can claim the admin account first.
+- Session tokens and invite codes are stored only as SHA-256 hashes. Login takes the same time for unknown users. Failed logins lock a username for 15 minutes after 5 attempts, and each IP gets 30 auth attempts per 15 minutes.
 
 ## Data model (conceptual)
 
@@ -92,7 +94,7 @@ Real cards live in `fixtures/private/` (gitignored — third-party content is ne
 
 ## Roadmap
 
-0. Foundation — monorepo, server skeleton, migrations, auth & invites, security baseline, design tokens, app shell.
+0. Foundation — monorepo, server skeleton, migrations, auth & invites, security baseline, design tokens, app shell. **Done (2026-12-09).**
 1. Core slice — LM Studio integration, card import, library, streaming persisted chat. **Milestone:** import a Character Tavern card on the phone and chat, surviving screen lock.
 2. Roleplay depth — regenerate/alternatives, edit, branching, personas, alternate greetings, macros, example dialogue, presets, token budgeting.
 3. Discovery — swipe deck, bookmarks, profiles, filters, search.
