@@ -19,6 +19,7 @@ npm run dev
 - Open http://localhost:5173 on this computer, or the `Network` address Vite prints on your phone (same Wi-Fi).
 - On first start, the server prints a **setup code** in the terminal. Enter it in the app to create your admin account. Until then, nobody else on the network can claim the admin account.
 - Invite other people from **You → Invites**.
+- Run the server from the **Admin** tab: see who has an account, change what each person may do, send a message to everyone, and read a log of admin actions.
 
 ### Production-style run
 
@@ -75,7 +76,7 @@ Real third-party character cards for local testing go in `fixtures/private/`. Th
 
 ## Backups and export
 
-- **Automatic backups:** once a day the server saves a snapshot of the database to `NW_DATA_DIR/backups` and keeps the last 7. The admin can see them and start one under **You → Backups**. They can't be downloaded in the app because they contain everyone's chats.
+- **Automatic backups:** once a day the server saves a snapshot of the database to `NW_DATA_DIR/backups` and keeps the last 7. The admin can see them and start one under **Admin → Overview**. They can't be downloaded in the app because they contain everyone's chats.
 - **Your own data:** everyone can download a ZIP of their characters, chats and memories under **You → Your data**. Single chats export from the chat screen (Markdown or SillyTavern), and your own characters export as card files from their page.
 
 **Restoring a backup:**
@@ -86,6 +87,17 @@ Real third-party character cards for local testing go in `fixtures/private/`. Th
 4. Start NightWeaver.
 
 Portraits live in `NW_DATA_DIR/assets`, which is only ever added to, so any backup works with the current folder. For protection against a failed disk, include the whole `NW_DATA_DIR` in your computer's own backups (for example Time Machine).
+
+## Admin tools
+
+The **Admin** tab, visible only to admins, has four sections:
+
+- **Overview:** number of accounts, characters and chats, whether LM Studio is reachable, disk usage, and backups.
+- **Users:** everyone with an account, with their character and chat *counts*. Per person you can turn rights on or off (admin, import characters, share with everyone, invite people), create a one-time password reset link (valid 24 hours), sign them out on all devices, disable the account, or delete it.
+- **Announce:** a message that appears as a banner for everyone until they close it, optionally expiring.
+- **Log:** who changed what, for example rights, resets, deletions and invites.
+
+New accounts may import characters but not share them or invite others until an admin allows it.
 
 ## Privacy
 

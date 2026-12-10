@@ -56,9 +56,18 @@ packages/prompt prompt assembly & token budgeting
 - First-run admin setup requires a one-time code printed in the server console, so nobody else on the LAN can claim the admin account first.
 - Session tokens and invite codes are stored only as SHA-256 hashes. Login takes the same time for unknown users. Failed logins lock a username for 15 minutes after 5 attempts, and each IP gets 30 auth attempts per 15 minutes.
 
+## Admin tools (2026-12-09)
+
+- **Rights:** `users.permissions` (JSON) holds `importCharacters`, `shareWithEveryone`, `createInvites`. New members get import only; admins implicitly have all. Routes check them with `requirePermission`. Members with `createInvites` see and revoke only their own invites.
+- **Accounts:** admins can change role and rights, disable (`users.disabled_at`; sessions are deleted, running generations cancelled, login answers `ACCOUNT_DISABLED` only after a correct password), sign out everywhere, delete (shared characters move to the acting admin so others' chats keep working), and create one-time password reset links (`password_resets`, SHA-256 hash only, 24 h). Admins can't do any of this to themselves.
+- **Announcements:** `announcements` + `announcement_dismissals`; banner for everyone until dismissed or expired.
+- **Audit log:** `audit_log` records admin actions and invites with actor/target names kept after deletion. It never holds chat content.
+- **Overview:** counts, LM Studio status and generation stats, disk usage and last backup. The user list shows only counts of characters, chats and messages, never content.
+
 ## Data model (conceptual)
 
-- **Identity/social:** `users`, `sessions`, `invites`, `friendships`.
+- **Identity/social:** `users`, `sessions`, `invites`, `friendships`, `password_resets`.
+- **Administration:** `announcements`, `announcement_dismissals`, `audit_log`.
 - **Characters:** `characters` (normalized fields, owner, visibility, source/creator attribution, `raw_card_json` for lossless export), `character_assets`, `tags`, `character_tags`, `character_shares`, `swipes`, `bookmarks`.
 - **Roleplay:** `personas`, `lorebooks`, `lorebook_entries`, `chats` (`head_message_id`, settings), `messages` as a tree (`parent_id`, `active_child_id`; regenerations and edits are siblings), `generation_jobs`.
 - **Memory:** `chat_summaries`, `memories` (with embedding and importance), `relationships`.

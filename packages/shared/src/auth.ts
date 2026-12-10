@@ -1,3 +1,4 @@
+import type { Permissions } from './admin.ts';
 import { z } from 'zod';
 
 export const usernameSchema = z
@@ -44,7 +45,14 @@ export type RegisterRequest = z.input<typeof registerRequest>;
 export type CreateInviteRequest = z.input<typeof createInviteRequest>;
 
 export interface MeResponse {
-  user: { id: string; username: string; displayName: string; role: 'admin' | 'member' };
+  user: {
+    id: string;
+    username: string;
+    displayName: string;
+    role: 'admin' | 'member';
+    /** What this person may do (admins: everything). */
+    permissions: Permissions;
+  };
 }
 
 export interface InviteSummary {

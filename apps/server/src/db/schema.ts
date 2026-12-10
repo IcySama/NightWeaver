@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { MEMBER_DEFAULT_PERMISSIONS, type Permissions } from '@nightweaver/shared';
 
 const id = () => text('id').primaryKey().$defaultFn(() => crypto.randomUUID());
 const createdAt = () => integer('created_at', { mode: 'timestamp_ms' }).notNull().default(sql`(unixepoch('subsec') * 1000)`);
@@ -11,8 +12,61 @@ export const users = sqliteTable('users', {
   displayName: text('display_name').notNull(),
   passwordHash: text('password_hash').notNull(),
   role: text('role', { enum: ['admin', 'member'] }).notNull().default('member'),
+  /** What a member may do beyond chatting; admins can always do everything. */
+  permissions: text('permissions', { mode: 'json' }).$type<Permissions>().notNull().default(MEMBER_DEFAULT_PERMISSIONS),
+  /** Set when an admin disables the account: no sign-in, all sessions ended. */
+  disabledAt: integer('disabled_at', { mode: 'timestamp_ms' }),
   createdAt: createdAt(),
 });
+
+/** One-time password reset links an admin creates for someone. Only the hash is stored. */
+export const passwordResets = sqliteTable('password_resets', {
+  id: id(),
+  tokenHash: text('token_hash').notNull().unique(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  usedAt: integer('used_at', { mode: 'timestamp_ms' }),
+});
+
+/** Messages from the admin shown to everyone as a banner until dismissed or expired. */
+export const announcements = sqliteTable('announcements', {
+  id: id(),
+  title: text('title').notNull(),
+  body: text('body').notNull().default(''),
+  level: text('level', { enum: ['info', 'warning'] }).notNull().default('info'),
+  createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
+});
+
+export const announcementDismissals = sqliteTable(
+  'announcement_dismissals',
+  {
+    announcementId: text('announcement_id').notNull().references(() => announcements.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.announcementId, t.userId] })],
+);
+
+/** What admins did, and when. Never contains chat content. */
+export const auditLog = sqliteTable(
+  'audit_log',
+  {
+    id: id(),
+    actorId: text('actor_id').references(() => users.id, { onDelete: 'set null' }),
+    /** Kept so the log stays readable after an account is deleted. */
+    actorName: text('actor_name').notNull().default(''),
+    action: text('action').notNull(),
+    targetUserId: text('target_user_id').references(() => users.id, { onDelete: 'set null' }),
+    targetName: text('target_name'),
+    details: text('details', { mode: 'json' }).$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index('audit_log_created_idx').on(t.createdAt)],
+);
 
 export const sessions = sqliteTable(
   'sessions',

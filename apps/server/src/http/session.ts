@@ -1,3 +1,4 @@
+import type { Permission } from '@nightweaver/shared';
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createSession, validateSession } from '../auth/sessions.ts';
@@ -57,6 +58,15 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (c.var.user.role !== 'admin') throw forbidden();
   await next();
 };
+
+/** Requires a permission the admin can grant to members (admins always have it). */
+export const requirePermission =
+  (permission: Permission): MiddlewareHandler<AppEnv> =>
+  async (c, next) => {
+    if (!c.var.user) throw unauthenticated();
+    if (!c.var.user.permissions[permission]) throw forbidden();
+    await next();
+  };
 
 /** The signed-in user; only call behind requireUser. */
 export function currentUser(c: Context<AppEnv>) {

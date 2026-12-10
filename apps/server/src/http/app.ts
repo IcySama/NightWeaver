@@ -7,6 +7,7 @@ import { compress } from 'hono/compress';
 import { csrf } from 'hono/csrf';
 import { secureHeaders } from 'hono/secure-headers';
 import { accountRoutes, backupRoutes } from '../routes/account.ts';
+import { adminRoutes, announcementRoutes } from '../routes/admin.ts';
 import { assetRoutes } from '../routes/assets.ts';
 import { authRoutes } from '../routes/auth.ts';
 import { characterRoutes } from '../routes/characters.ts';
@@ -46,7 +47,9 @@ export function createApp(deps: Deps, options: AppOptions = {}) {
     .route('/llm', llmRoutes)
     .route('/assets', assetRoutes)
     .route('/me', accountRoutes)
-    .route('/admin/backups', backupRoutes);
+    .route('/admin/backups', backupRoutes)
+    .route('/admin', adminRoutes)
+    .route('/announcements', announcementRoutes);
 
   const app = new Hono<AppEnv>();
 

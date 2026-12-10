@@ -13,6 +13,8 @@ import { downloadRealmCard, parseRealmLink, realmPageUrl, REALM_ORIGIN, RealmErr
 
 export function LibraryPage() {
   const { data: characters, isPending } = useQuery(charactersQuery);
+  const { data: me } = useQuery(meQuery);
+  const canImport = me?.permissions.importCharacters ?? false;
   const [importOpen, setImportOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [tags, setTags] = useState<string[]>([]);
@@ -23,15 +25,16 @@ export function LibraryPage() {
   );
   const [dropped, setDropped] = useState<File[]>([]);
   const dragging = useWindowFileDrop((files) => {
+    if (!canImport) return;
     setDropped(files);
     setImportOpen(true);
   });
 
-  const importButton = (
+  const importButton = canImport ? (
     <Button onClick={() => setImportOpen(true)} className="h-11 shrink-0 px-4">
       <Upload className="size-4" /> Import
     </Button>
-  );
+  ) : undefined;
 
   return (
     <>
@@ -39,7 +42,9 @@ export function LibraryPage() {
 
       {!isPending && characters?.length === 0 && (
         <EmptyState icon={<BookHeart className="size-7" />} title="Your characters live here" action={importButton}>
-          Import PNG or JSON character cards, for example ones you downloaded from Character Tavern.
+          {canImport
+            ? 'Import PNG or JSON character cards, for example ones you downloaded from Character Tavern.'
+            : 'Save characters from Discover and they appear here. Importing your own cards needs permission from the admin.'}
         </EmptyState>
       )}
 
@@ -89,7 +94,7 @@ export function LibraryPage() {
         }}
       />
 
-      {dragging && (
+      {dragging && canImport && (
         <div className="pointer-events-none fixed inset-0 z-40 grid place-items-center bg-ink-950/80 backdrop-blur-sm">
           <div className="rounded-3xl border-2 border-dashed border-moon/60 px-10 py-8 text-center">
             <FileUp className="mx-auto mb-3 size-8 text-moon" />
@@ -166,8 +171,8 @@ function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: 
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<'file' | 'realm'>('file');
   const { data: me } = useQuery(meQuery);
-  const isAdmin = me?.role === 'admin';
-  // The admin usually imports for everyone; the choice is remembered on this device.
+  const canShare = me?.permissions.shareWithEveryone ?? false;
+  // People who may share usually import for everyone; the choice is remembered on this device.
   const [shareAll, setShareAll] = useState(() => {
     try {
       return localStorage.getItem('nw.import.shareWithEveryone') !== 'false';
@@ -185,7 +190,7 @@ function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: 
       return !v;
     });
   };
-  const shareToggle = isAdmin && (
+  const shareToggle = canShare && (
     <button
       type="button"
       role="switch"
@@ -223,7 +228,7 @@ function ImportSheet({ open, onClose, initialFiles }: { open: boolean; onClose: 
     setResults([...out]);
     for (const [i, job] of jobs.entries()) {
       try {
-        out[i] = { label: job.label, state: 'ok', result: await importCard(await job.file(), job.sourceUrl, isAdmin && shareAll) };
+        out[i] = { label: job.label, state: 'ok', result: await importCard(await job.file(), job.sourceUrl, canShare && shareAll) };
       } catch (e) {
         out[i] = { label: job.label, state: 'error', error: e instanceof ApiError || e instanceof RealmError ? e.message : 'Import failed.' };
       }
